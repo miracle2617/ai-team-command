@@ -219,11 +219,11 @@
     return '<span class="' + m[1] + '">' + m[0] + '</span>';
   }
 
-  function insightCardHtml(x) {
+  function insightCardHtml(x, idx) {
     var cmp = x.compare;
     var max = cmp ? Math.max(Math.abs(cmp.a.value || 0), Math.abs(cmp.b.value || 0)) || 1 : 1;
     return '<article class="card gap-card" id="insight-' + h(x.id) + '">' +
-      '<div class="gap-card-head"><span class="gap-num">' + h((x.id || '').slice(0, 2).toUpperCase()) + '</span>' +
+      '<div class="gap-card-head"><span class="gap-num">' + (idx === undefined ? '·' : (idx + 1)) + '</span>' +
       '<div class="gap-card-title"><h2>' + h(x.title) + '</h2><p>' + h(x.detail || '') + '</p></div>' + sevBadge(x.severity) + '</div>' +
       (cmp ? '<div class="compare">' +
         '<div class="cmp"><span>' + h(cmp.a.label) + '</span><b>' + h(fmtScore(cmp.a.value)) + '</b><div class="bar"><i style="width:' + Math.round(Math.abs(cmp.a.value || 0) / max * 100) + '%"></i></div></div>' +
@@ -355,10 +355,10 @@
       '<div class="jev-stats"><div><b>' + g.insights.length + '</b><span>찾은 점</span></div>' +
       '<div><b>' + g.insights.filter(function (x) { return x.severity === 'high'; }).length + '</b><span>오늘 확인 권장</span></div>' +
       '<div><b>' + C.fmtNum(g.rows) + '</b><span>읽은 행</span></div></div></div>' +
-      g.insights.map(function (x) {
+      g.insights.map(function (x, i) {
         var pr = (state.proposals || []).filter(function (p) { return p.gapId === x.id || p.insightId === x.id; })[0];
         x.insightProposal = pr ? pr.gapId || x.id : '';
-        return insightCardHtml(x);
+        return insightCardHtml(x, i);
       }).join('') +
       '</div>';
   }
