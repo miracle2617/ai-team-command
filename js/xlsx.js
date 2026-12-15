@@ -139,8 +139,13 @@
   function cellXml(ref, cell, styleOverride) {
     if (cell === null || cell === undefined || cell === '') return '<c r="' + ref + '"' + (styleOverride ? ' s="' + styleOverride + '"' : '') + '/>';
     if (typeof cell === 'object' && cell.f) {
+      var st = styleOverride || cell.s || XF.text;
+      if (typeof cell.v === 'string' && cell.v !== '') {
+        /* 문자열 결과를 미리 계산해 둔다 — 열었을 때 바로 보이게 (t="str") */
+        return '<c r="' + ref + '" s="' + st + '" t="str"><f>' + esc(cell.f) + '</f><v>' + esc(cell.v) + '</v></c>';
+      }
       var cached = typeof cell.v === 'number' && isFinite(cell.v) ? '<v>' + cell.v + '</v>' : '';
-      return '<c r="' + ref + '" s="' + (styleOverride || cell.s || XF.text) + '"><f>' + esc(cell.f) + '</f>' + cached + '</c>';
+      return '<c r="' + ref + '" s="' + st + '"><f>' + esc(cell.f) + '</f>' + cached + '</c>';
     }
     if (typeof cell === 'object') {
       var v = cell.v;
