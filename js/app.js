@@ -468,7 +468,7 @@
       '<div class="center-actions"><button class="btn ghost small" data-act="run-again">다시 점검</button><button class="btn ghost small" data-act="reset">데이터 바꾸기</button></div>' +
       '</div>' +
       '<div class="verdict ' + (b.verdict === '주의' ? 'warn' : 'ok') + '">' +
-      '<div class="verdict-left"><span class="verdict-badge">12 AI 종합 판정</span><strong>' + h(b.verdict) + '</strong></div>' +
+      '<div class="verdict-left"><span class="verdict-badge">' + (amode() === 'dept' ? '12 AI 종합 판정' : (amode() === 'doc' ? '문서 판정' : '표 데이터 판정')) + '</span><strong>' + h(b.verdict) + '</strong></div>' +
       '<p>' + h(b.verdictLine) + '</p>' +
       '</div>' +
       kpiStripHtml() +
@@ -551,7 +551,7 @@
     }
     var docs = [
       { k: 'docx', ico: '📝', name: 'Word 보고서', desc: '결재란·요약·표 포함' },
-      { k: 'xlsx', ico: '📊', name: 'Excel 표', desc: '4시트 · 수식 포함' },
+      { k: 'xlsx', ico: '📊', name: 'Excel 표', desc: (function () { var n = (buildModels().excel || []).length; return (n ? n + '시트' : '4시트') + ' · 수식 포함'; })() },
       { k: 'pptx', ico: '📈', name: 'PPT 보고', desc: '16:9 · 네이티브 표' },
       { k: 'mail', ico: '✉️', name: '메일 초안', desc: '결론 우선 · 회신 기한' }
     ];

@@ -708,7 +708,9 @@
       kpis: a.kpis,
       verdict: high > 0 ? '주의' : (stuck.length ? '관찰' : '정상'),
       verdictLine: '표 ' + C.fmtNum(a.rows) + '행 · ' + a.cols + '열을 열 이름 그대로 분석했습니다. ' +
-        (a.insights.length ? '확인이 필요한 점 ' + a.insights.length + '가지를 찾았고, 그중 ' + high + '가지는 오늘 결정이 필요합니다.' : '눈에 띄는 이상치는 없습니다.'),
+        (a.insights.length
+          ? ('확인이 필요한 점 ' + a.insights.length + '가지를 찾았습니다' + (high ? ', 그중 ' + high + '가지는 오늘 결정이 필요합니다.' : '.'))
+          : '눈에 띄는 이상치는 없습니다.'),
       counts: { done: a.done.length, stuck: stuck.length, call: proposals.length }
     };
   }
