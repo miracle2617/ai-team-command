@@ -351,7 +351,13 @@
       return r.concat([i % 5 === 0 ? '진행' : '완료']);
     });
     var entryCols = src.headers.map(function (h, i) {
-      return { label: h, type: src.types[i] === 'number' ? 'number' : 'text', width: i === 0 ? 14 : 12 };
+      var w = i === 0 ? 14 : 12;
+      if (src.types[i] === 'number') {
+        var mx = 0;
+        src.rows.forEach(function (r) { var n = Math.abs(C.toNumber(r[i]) || 0); if (n > mx) mx = n; });
+        w = Math.max(10, Math.min(20, String(Math.round(mx)).replace(/\B(?=(\d{3})+(?!\d))/g, ',').length + 2));
+      }
+      return { label: h, type: src.types[i] === 'number' ? 'number' : 'text', width: w };
     }).concat([{ label: '상태', type: 'text', width: 10 }]);
 
     var c1 = new Cursor();
