@@ -269,7 +269,7 @@
       date: b.dateLong,
       lead: brief.verdictLine + ' 가장 큰 금액은 ' + (function () {
         var t = gaps.filter(function (g) { return g.money && g.money.amount; }).sort(function (x, y) { return y.money.amount - x.money.amount; })[0];
-        return t ? t.money.label + ' ' + money(t.money.amount) + '(' + t.money.calc + ')' : '갭 없음';
+        return t ? t.money.label + ' ' + short(t.money.amount) + '(' + t.money.calc + ')' : '갭 없음';
       })() + '입니다.',
       kpis: brief.kpis.slice(0, 4).map(function (k) { return { label: k.label, value: k.value === '—' ? '미확인' : k.value + k.unit, note: k.note || '' }; }),
       meta: { author: b.author || state.profile.name || '', department: b.department, docNo: 'ATC-' + (b.dateIso || '').replace(/-/g, '') + '-01', distribute: '내부 경영진', version: 'v1.0' },

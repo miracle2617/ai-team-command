@@ -752,3 +752,8 @@ tr:last-child td { border-bottom: 0; }
 
 .sheet-table td, .sheet-table th { overflow: hidden; text-overflow: ellipsis; }
 .sheet-table td[style*="normal"] { overflow: visible; }
+
+@media (max-width: 720px) {
+  .paper .table-wrap table, .sheet .table-wrap table { min-width: 560px; }
+  .paper .table-wrap, .sheet .table-wrap { -webkit-overflow-scrolling: touch; }
+}
