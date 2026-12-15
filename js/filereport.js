@@ -1224,7 +1224,9 @@
     var counts = passCounts(plan);
     var stat = t.target >= 0 ? statOf(plan, t.target) : null;
     var preview = totalRows(plan).slice(0, 12);
-    var cols = t.headers.concat(t.added.map(function (a) { return a.name; })).slice(0, 8);
+    var allCols = t.headers.concat(t.added.map(function (a) { return a.name; }));
+    var wordIdx = showColsOf(t, 8);
+    var cols = wordIdx.map(function (i) { return allCols[i]; });
     return {
       title: plan.title,
       subtitle: plan.fileName + ' · ' + C.fmtKoreanDate(new Date()) + ' · 업무 처리 결과',
@@ -1262,9 +1264,9 @@
           lead: '아래 표는 원본 열에 계산 열을 더한 결과입니다. 전체 ' + C.fmtNum(t.rows.length) + '행은 Excel 파일에 있습니다.',
           table: {
             cols: cols,
-            rows: preview.map(function (d) { return d.out.slice(0, 8); }),
+            rows: preview.map(function (d) { return wordIdx.map(function (i) { return d.out[i]; }); }),
             weights: cols.map(function () { return 1.4; }),
-            aligns: cols.map(function (h, i) { return i >= 2 ? 'r' : 'l'; }),
+            aligns: cols.map(function () { return 'r'; }),
             size: 8
           }
         },
@@ -1292,13 +1294,30 @@
     };
   }
 
+  /** 표를 문서에 옮길 때 보여 줄 열 — 이름·대상·총점·추가한 열은 반드시 포함 */
+  function showColsOf(t, max) {
+    max = max || 7;
+    var total = t.headers.length + t.added.length;
+    var must = [];
+    if (t.nameIdx >= 0) must.push(t.nameIdx);
+    if (t.target >= 0) must.push(t.target);
+    if (t.req && t.req.totalIdx >= 0) must.push(t.req.totalIdx);
+    for (var a = 0; a < t.added.length; a++) must.push(t.headers.length + a);
+    var out = [];
+    must.forEach(function (i) { if (i >= 0 && i < total && out.indexOf(i) < 0) out.push(i); });
+    for (var i = 0; i < total && out.length < max; i++) if (out.indexOf(i) < 0) out.push(i);
+    out = out.slice(0, max).sort(function (a, b) { return a - b; });
+    return out;
+  }
+
   function dataPptModel(plan) {
     var t = plan.table;
     var counts = passCounts(plan);
     var stat = t.target >= 0 ? statOf(plan, t.target) : null;
     var preview = totalRows(plan).slice(0, 8);
     var cols = t.headers.concat(t.added.map(function (a) { return a.name; }));
-    var showCols = cols.slice(0, 7);
+    var showIdx = showColsOf(t, 7);
+    var showCols = showIdx.map(function (i) { return cols[i]; });
     var sections = [];
     sections.push({
       heading: '데이터 개요',
@@ -1321,7 +1340,7 @@
         lead: '계산은 엑셀 수식으로 넣었습니다. 점수를 고치면 자동으로 다시 계산됩니다.',
         table: {
           cols: showCols,
-          rows: preview.map(function (d) { return d.out.slice(0, 7); }),
+          rows: preview.map(function (d) { return showIdx.map(function (i) { return d.out[i]; }); }),
           weights: showCols.map(function () { return 1.4; }),
           aligns: showCols.map(function (h, i) { return i >= 2 ? 'r' : 'l'; })
         },
