@@ -15,6 +15,18 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
   var DATE_HINT = /날짜|일자|date|일시|기간|거래일|집계일|작성일|등록일|월|분기|연도|년도|시간/i;
 
   function s(v) { return String(v === null || v === undefined ? '' : v).trim(); }
+
+  /** 1억 단위에서 뭉개지지 않는 축약 (1.05억 처럼) */
+  function compact2(v) {
+    if (v === null || v === undefined || isNaN(v)) return '—';
+    var a = Math.abs(Number(v));
+    if (a >= 100000000) {
+      var eok = Math.round(Number(v) / 1000000) / 100;
+      return String(eok).replace(/\.0+$/, '') + '억';
+    }
+    if (a >= 10000) return C.fmtNum(Math.round(Number(v) / 10000)) + '만';
+    return C.fmtNum(Math.round(Number(v) * 10) / 10);
+  }
   function uniqCount(values) {
     var m = {}, n = 0;
     values.forEach(function (v) { var k = s(v); if (!k) return; if (!m[k]) { m[k] = 0; n += 1; } m[k] += 1; });
@@ -369,11 +381,11 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
       out.push({
         id: 'trend', kind: 'trend', severity: Math.abs(trend.delta) >= 0.2 ? 'high' : 'mid',
         title: '최근 「' + trend.latest.label + '」 ' + m0.name + ' ' + (up ? '+' : '−') + Math.abs(trend.delta * 100).toFixed(1) + '% (' + dateCol.name + ')',
-        short: trend.prev.label + ' ' + C.fmtCompact(trend.prev.value) + ' → ' + trend.latest.label + ' ' + C.fmtCompact(trend.latest.value),
+        short: trend.prev.label + ' ' + compact2(trend.prev.value) + ' → ' + trend.latest.label + ' ' + compact2(trend.latest.value),
         detail: dateCol.name + ' 별로 ' + m0.name + ' 합계를 비교했습니다. ' + (up ? '늘었습니다.' : '줄었습니다.'),
         compare: { a: { label: trend.prev.label, value: trend.prev.value }, b: { label: trend.latest.label, value: trend.latest.value } },
         evidence: [
-          { text: trend.prev.label + ' ' + C.fmtCompact(trend.prev.value) + ' → ' + trend.latest.label + ' ' + C.fmtCompact(trend.latest.value), calc: '(최근 − 직전) ÷ 직전 = ' + (trend.delta * 100).toFixed(1) + '%' }
+          { text: trend.prev.label + ' ' + compact2(trend.prev.value) + ' → ' + trend.latest.label + ' ' + compact2(trend.latest.value), calc: '(최근 − 직전) ÷ 직전 = ' + (trend.delta * 100).toFixed(1) + '%' }
         ]
       });
     }
@@ -485,6 +497,7 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
   }
 
   ATC.generic = {
+    compact2: compact2,
     analyze: analyze,
     profileTable: profileTable,
     profileColumn: profileColumn,

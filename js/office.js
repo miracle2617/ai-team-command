@@ -978,10 +978,10 @@
     }
 
     if (g.trend && g.trend.series.length > 1) {
-      var rows = g.trend.series.slice(-12).map(function (x) { return [x.label, fmtCellNum(x.value)]; });
+      var rows = g.trend.series.slice(-12).map(function (x) { return [x.label, Math.round(x.value)]; });
       sections.push({
         heading: '「' + g.dateCol.name + '」별 추이',
-        lead: '가장 최근 구간은 「' + g.trend.latest.label + '」 ' + fmtCellNum(g.trend.latest.value) + '입니다.',
+        lead: '가장 최근 구간은 「' + g.trend.latest.label + '」 ' + ATC.generic.compact2(g.trend.latest.value) + '입니다.',
         table: { cols: [g.dateCol.name, m0 ? m0.name + ' 합계' : '합계'], rows: rows, weights: [2, 2], aligns: ['left', 'right'], size: 8.5 },
         note: '합계 기준 · 값이 없는 구간은 표시하지 않았습니다'
       });
