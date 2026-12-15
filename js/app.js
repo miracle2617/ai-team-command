@@ -405,7 +405,7 @@
         '<button class="btn ghost block" data-act="sample">예시 데이터로 다시 점검</button>' +
         '<label class="drop small" id="drop">' +
         '<input type="file" id="fileInput" multiple>' +
-        '<span class="drop-ico">📄</span><b>다른 파일 올리기</b><em>엑셀 · CSV · TXT · Word · JSON · 사진</em>' +
+        '<span class="drop-ico">📄</span><b>다른 파일 올리기</b><em>엑셀 · PDF · PPT · Word · CSV · 사진</em>' +
         '</label>' +
         photoNoteHtml() +
         '<div class="or"><span>또는 글로 요청</span></div>' +
@@ -426,7 +426,7 @@
       '<div class="or"><span>또는</span></div>' +
       '<label class="drop small" id="drop">' +
       '<input type="file" id="fileInput" multiple>' +
-      '<span class="drop-ico">📄</span><b>파일·사진 올리기</b><em>엑셀 · CSV · TXT · Word · JSON · 사진(JPG/PNG)</em>' +
+      '<span class="drop-ico">📄</span><b>파일·사진 올리기</b><em>엑셀 · PDF · PPT · Word · CSV · 사진(JPG/PNG)</em>' +
       '</label>' +
       photoNoteHtml() +
       '<button class="link block" data-act="xlsx-tip">어떤 파일이 되는지 보기</button>' +
@@ -579,6 +579,80 @@
   }
 
   /* ------------------------------------------------------------- 프롬프트 결과 */
+  var FILE_KIND_LABEL = { pdf: 'PDF', pptx: 'PowerPoint', docx: 'Word', xlsx: 'Excel', table: '표', doc: '글 문서', text: '글 문서', image: '사진', json: 'JSON' };
+
+  /** 지금 참조 중인 파일 — 프롬프트 모드에서도 한눈에 보이게 */
+  function refFilesHtml() {
+    var fp = state.filePlan;
+    if (!fp) return '';
+    var infos = (state.fileRefs || []).filter(function (f) { return f && f.ok !== false; });
+    var items = infos.map(function (f) {
+      var kind = FILE_KIND_LABEL[f.kind] || f.kind || '파일';
+      return '<li><b>' + h(f.name) + '</b><em>' + h(kind + (f.note ? ' · ' + f.note : '')) + '</em></li>';
+    }).join('');
+    var summary = fp.mode === 'doc'
+      ? '문서 ' + (fp.pageCount ? fp.pageCount + (fp.kind === 'pptx' ? '장' : '쪽') + ' · ' : '') + '소제목 ' + fp.sections.length + '개 · 표 ' + fp.tableCount + '개를 읽었습니다'
+      : '원본 ' + C.fmtNum(fp.table.rows.length) + '행 × ' + fp.table.headers.length + '열 유지 · 계산 열 ' + fp.table.added.length + '개 추가';
+    return '<div class="ref-box">' +
+      '<div class="ref-head"><span class="pill ok">이 파일 기준으로 만듭니다</span></div>' +
+      (items ? '<ul class="ref-list">' + items + '</ul>' : '<p class="ref-name">' + h(fp.fileName) + '</p>') +
+      '<p class="ref-sum">' + h(summary) + '</p>' +
+      '</div>';
+  }
+
+  /** 데이터 파일 + 프롬프트일 때 — 실제 들어간 수식을 그대로 보여 준다 */
+  function fileFormulaDocHtml() {
+    var fp = state.filePlan;
+    if (!fp || fp.mode !== 'data') return '';
+    var t = fp.table;
+    var codes = t.added.slice(0, 3).map(function (a) {
+      return '<code>' + h(a.name) + ' =' + h(a.formula(2)) + '</code>';
+    }).join('');
+    var agg = '<code>집계 =COUNTA · COUNTIF · AVERAGE · MAX · MIN</code>';
+    return '<div class="mini-doc"><span class="mini-label">들어 있는 수식 (' + t.added.length + '개)</span>' +
+      (codes || '<code>추가 계산 열 없음 — 원본만 옮겼습니다</code>') + agg +
+      '<p class="muted small">원본 ' + C.fmtNum(t.rows.length) + '행의 값은 그대로 두었습니다. 점수를 고치면 판정·집계가 다시 계산됩니다.</p></div>';
+  }
+
+  function promptRuleBoxHtml(p) {
+    if (!p.rule) return '';
+    var applied = p.ruleSource === '첨부 파일'
+      ? (state.filePlan && state.filePlan.mode === 'data'
+        ? '올린 파일 ' + C.fmtNum(state.filePlan.table.rows.length) + '행의 「' + state.filePlan.table.targetName + '」 열에 적용했습니다.'
+        : '첨부 파일에 적용했습니다.')
+      : (p.ruleSource === '본문 명단' ? '요청에 적힌 명단 ' + (p.ruleRows || []).length + '명에 적용했습니다.' : '빈 입력 양식 12행으로 만들었습니다.');
+    return '<div class="rule-box"><b>조건식을 찾았어요</b><span>' + h(p.rule.sample || '') + '</span><em>' + h(applied) + '</em></div>';
+  }
+
+  /** 왼쪽 요약 — 파일을 올렸으면 파일 기준 값으로 바꾼다 */
+  function planReqListHtml(p, label) {
+    var fp = state.filePlan;
+    var rows = [];
+    if (fp && fp.mode === 'doc') {
+      rows.push(['원본', fp.fileName]);
+      rows.push(['문서', p.docs.map(function (d) { return label[d][0]; }).join(' · ')]);
+      rows.push(['읽은 양', (fp.pageCount ? fp.pageCount + (fp.kind === 'pptx' ? '장' : '쪽') + ' · ' : '') + '소제목 ' + fp.sections.length + '개']);
+      rows.push(['표', fp.tableCount + '개']);
+      rows.push(['제목', fp.title]);
+    } else if (fp && fp.mode === 'data') {
+      var t = fp.table;
+      rows.push(['원본', fp.fileName]);
+      rows.push(['문서', p.docs.map(function (d) { return label[d][0]; }).join(' · ')]);
+      rows.push(['행·열', C.fmtNum(t.rows.length) + '행 × ' + t.headers.length + '열']);
+      rows.push(['대상 열', t.targetName + (t.threshold === null ? '' : ' · ' + t.threshold + ' 이상')]);
+      rows.push(['추가한 열', t.added.length ? t.added.map(function (a) { return a.name; }).join(' · ') : '없음']);
+    } else {
+      rows.push(['주제', p.topic]);
+      rows.push(['문서', p.docs.map(function (d) { return label[d][0]; }).join(' · ')]);
+      rows.push(['종류', p.kindLabel]);
+      rows.push(['기간', p.weeks + '주']);
+      rows.push(['대상', p.audience.label]);
+    }
+    return '<dl class="req-list">' + rows.map(function (r) {
+      return '<div><dt>' + h(r[0]) + '</dt><dd>' + h(r[1]) + '</dd></div>';
+    }).join('') + '</dl>';
+  }
+
   function promptWorkspaceHtml() {
     var p = state.prompt;
     var eplan = p.excelPlan;
@@ -586,16 +660,11 @@
     if (eplan) return planWorkspaceHtml(p, eplan, label);
     return '<div class="workspace">' +
       '<aside class="ws-side"><div class="side-card">' +
-      '<div class="side-head"><span class="step-dot">1</span><div><h2>요청을 이렇게 이해했어요</h2><p>다르면 다시 써 주세요.</p></div></div>' +
-      '<dl class="req-list">' +
-      '<div><dt>주제</dt><dd>' + h(p.topic) + '</dd></div>' +
-      '<div><dt>문서</dt><dd>' + h(p.docs.map(function (d) { return label[d][0]; }).join(' · ')) + '</dd></div>' +
-      '<div><dt>종류</dt><dd>' + h(p.kindLabel) + '</dd></div>' +
-      '<div><dt>기간</dt><dd>' + p.weeks + '주</dd></div>' +
-      '<div><dt>대상</dt><dd>' + h(p.audience.label) + '</dd></div>' +
-      '</dl>' +
-      (p.rule ? '<div class="rule-box"><b>조건식을 찾았어요</b><span>' + h(p.rule.sample || '') + '</span><em>' + (p.ruleSource === '첨부 파일' ? '첨부 파일 ' + (p.ruleRows || []).length + '행에 적용' : (p.ruleSource === '본문 명단' ? '본문 명단 ' + (p.ruleRows || []).length + '명에 적용' : '빈 입력 양식 12행으로 생성')) + '</em></div>' : '') +
-      miniDropHtml('이 요청에 파일·사진 붙이기') +
+      '<div class="side-head"><span class="step-dot">1</span><div><h2>' + (state.filePlan ? '이 파일을 이렇게 읽었어요' : '요청을 이렇게 이해했어요') + '</h2><p>' + (state.filePlan ? '파일을 바꾸거나 요청을 다시 쓰면 바로 반영됩니다.' : '다르면 다시 써 주세요.') + '</p></div></div>' +
+      refFilesHtml() +
+      planReqListHtml(p, label) +
+      promptRuleBoxHtml(p) +
+      miniDropHtml(state.filePlan ? '다른 파일로 바꾸기 · 추가' : '이 요청에 파일·사진 붙이기') +
       photoNoteHtml() +
       '<button class="btn ghost block" data-act="prompt-reset">요청 다시 쓰기</button>' +
       '</div></aside>' +
@@ -611,12 +680,14 @@
       '<div class="out-list">' + p.docs.map(function (d) {
         return '<button class="out-item" data-act="download" data-v="' + d + '"><span>' + label[d][2] + '</span><div><b>' + label[d][0] + '</b><em>' + label[d][1] + '</em></div><i>↓</i></button>';
       }).join('') + '</div>' +
-      (p.rule ? '<div class="mini-doc"><span class="mini-label">들어 있는 수식</span>' +
+      (state.filePlan && state.filePlan.mode === 'data' ? fileFormulaDocHtml() :
+        (state.filePlan ? '<div class="mini-doc"><span class="mini-label">원본</span><p>' + h(state.filePlan.fileName) + ' 의 문장과 수치를 그대로 옮겼습니다. 새 수치는 만들지 않았습니다.</p></div>' :
+        (p.rule ? '<div class="mini-doc"><span class="mini-label">들어 있는 수식</span>' +
         '<code>D6 =' + h(O.judgmentFormula(p.rule, 'C').replace(/\{r\}/g, '6').replace(/</g, '<')) + '</code>' +
         '<code>합격 인원 =COUNTIF(D6:D17,"' + h(p.rule.passLabel) + '")</code>' +
         '<code>평균 =AVERAGE(C6:C17)</code>' +
         '<p class="muted small">점수를 바꾸면 판정이 자동으로 다시 계산됩니다.</p></div>'
-        : '<div class="mini-doc"><span class="mini-label">안내</span><p>첨부 데이터가 없어 수치는 비워 두었습니다. 필요한 값만 채우면 됩니다.</p></div>') +
+        : '<div class="mini-doc"><span class="mini-label">안내</span><p>첨부 데이터가 없어 수치는 비워 두었습니다. 필요한 값만 채우면 됩니다.</p></div>'))) +
       '</div></aside>' +
       '</div>';
   }
@@ -1459,6 +1530,7 @@
         var msg = res.errors.length ? res.errors.map(function (e) { return e.name + ': ' + e.message; }).join('\n') : '읽을 수 있는 내용을 찾지 못했습니다.';
         throw new Error(msg);
       }
+      state.fileRefs = res.files || [];
       if (res.images.length) {
         state.images = (state.images || []).concat(res.images);
       }
@@ -1528,13 +1600,56 @@
     state.promptText = t;
     state.mode = 'prompt';
     state.prompt = P.parse(t, state.profile, state.tables);
-    if (state.prompt.rule && state.tables && state.tables.length) {
+
+    /* 올린 파일이 있으면 그 파일 내용을 기준으로 문서를 다시 세운다 */
+    state.filePlan = null;
+    if (ATC.fileReport && ((state.tables || []).length || (state.docs || []).length)) {
+      try {
+        state.filePlan = ATC.fileReport.plan(state, t);
+      } catch (e) {
+        state.filePlan = null;
+        log('warn', '파일 내용을 문서로 옮기지 못했습니다: ' + (e.message || e));
+      }
+    }
+    if (state.filePlan) {
+      var fp = state.filePlan;
+      state.prompt.docs = (fp.requested || state.prompt.docs).slice();
+      state.prompt.title = fp.title;
+      state.prompt.topic = fp.title;
+      state.prompt.kindLabel = fp.mode === 'doc' ? '문서 요약' : '업무 처리';
+      state.prompt.basedOnFile = true;
+      if (fp.mode === 'data' && fp.table && fp.table.req && fp.table.req.threshold !== null) {
+        state.prompt.rule = {
+          kind: fp.table.req.grades ? 'grades' : 'passfail',
+          bands: fp.table.req.gradeBands || [],
+          threshold: fp.table.req.threshold,
+          passLabel: fp.table.passLabel,
+          failLabel: fp.table.failLabel,
+          percent: !!fp.table.req.percent,
+          subject: fp.table.targetName,
+          scoreHeader: fp.table.targetName,
+          unit: fp.table.req.percent ? '%' : '점',
+          sample: fp.table.targetName + ' ' + fp.table.req.threshold + (fp.table.req.percent ? '%' : '점') + ' 이상 ' + fp.table.passLabel +
+            ' / 미만 ' + fp.table.failLabel
+        };
+        state.prompt.ruleRows = [];
+        state.prompt.ruleSource = '첨부 파일';
+      } else if (fp.mode === 'data') {
+        state.prompt.rule = null;
+      }
+    }
+
+    if (state.prompt.rule && !state.filePlan && state.tables && state.tables.length) {
       var rows = P.ruleRowsFromTables(state.tables, state.prompt.rule);
       if (rows.length) { state.prompt.ruleRows = rows; state.prompt.ruleSource = '첨부 파일'; }
-    } else if (state.prompt.rule && state.prompt.ruleRows && state.prompt.ruleRows.length) {
+    } else if (state.prompt.rule && !state.filePlan && state.prompt.ruleRows && state.prompt.ruleRows.length) {
       state.prompt.ruleSource = '본문 명단';
     }
-    state.promptMail = P.mailFor(state.prompt, state.profile);
+    state.promptMail = state.filePlan
+      ? (state.filePlan.mode === 'doc'
+        ? ATC.fileReport.docMail(state.filePlan, state.profile)
+        : ATC.fileReport.dataMail(state.filePlan, state.profile))
+      : P.mailFor(state.prompt, state.profile);
     state.docEdits = {};
     state.sheetTab = 0;
     state.docTab = (state.prompt.rule || state.prompt.excelPlan) ? 'xlsx' : (state.prompt.docs.indexOf('pptx') >= 0 ? 'pptx' : (state.prompt.docs.indexOf('docx') >= 0 ? 'docx' : 'xlsx'));
@@ -1665,11 +1780,12 @@
       '<p class="modal-lead">첫 줄에 열 이름만 있으면 됩니다. 업무 종류는 상관없습니다 — 마케팅·영업이 아니어도 올린 파일의 열 이름 그대로 분석합니다.</p>' +
       '<div class="tip-grid">' +
       '<div><b>엑셀 · CSV · TSV · JSON</b><p>표로 읽어 항목별 합계·평균·비중·이상치를 계산합니다. 한글 EUC-KR CSV도 깨지지 않습니다.</p></div>' +
-      '<div><b>Word(.docx) · TXT · MD</b><p>표가 있으면 표로, 없으면 본문을 요약해 보고서·PPT·메일로 만듭니다.</p></div>' +
+      '<div><b>Word(.docx) · PDF · PPT(.pptx) · TXT · MD</b><p>표가 있으면 표로, 없으면 본문을 요약해 보고서·PPT·메일로 만듭니다. PDF는 글자 레이어를 직접 읽고, 스캔 이미지 PDF는 안내합니다.</p></div>' +
       '<div><b>사진(JPG·PNG)</b><p>Word·PPT·Excel에 사진이 그대로 들어갑니다. 메모를 적으면 함께 실립니다.</p></div>' +
       '<div><b>4개 부서 데이터</b><p>마케팅·영업·고객지원·재무 열이 있으면 12 AI 부서 점검으로 이어집니다.</p></div>' +
       '</div>' +
       '<p class="muted small">예) 지점·품목·공정·학생·담당자·날짜·수량·점수·금액·상태 — 어떤 열 이름이든 그대로 씁니다. 여러 시트(.xlsx)도 읽습니다.</p>' +
+      '<p class="muted small">파일을 올린 뒤 프롬프트를 쓰면 그 파일 내용 그대로 만듭니다. 예) 「경제 전망 보고서.pdf」 + "내용 정리해서 PPT로" · 「3학년 성적.xlsx」 + "80점 이상 합격/불합격 나눠줘"</p>' +
       '<div class="modal-actions"><button class="btn primary" data-act="sample">먼저 예시로 확인</button><button class="btn ghost" data-act="modal-close">닫기</button></div>');
   }
 
@@ -1822,6 +1938,7 @@
       state.gaps = []; state.proposals = []; state.brief = null; state.agents = [];
       state.tasks = []; state.approvals = []; state.log = []; state.prompt = null; state.dataLabel = '';
       state.docs = []; state.images = []; state.photoNote = ''; state.generic = null; state.doc = null; state.analysisMode = 'dept';
+      state.filePlan = null; state.fileRefs = [];
       render();
     },
     'go': function (el) { state.view = el.getAttribute('data-v'); render(); },
@@ -1884,7 +2001,7 @@
       if (input) { input.value = v; input.focus(); input.setSelectionRange(v.length, v.length); }
       state.promptText = v;
     },
-    'prompt-reset': function () { state.mode = 'data'; state.prompt = null; state.promptMail = null; render(); },
+    'prompt-reset': function () { state.mode = 'data'; state.prompt = null; state.promptMail = null; state.filePlan = null; render(); },
     'xlsx-tip': function () { xlsxTip(); },
     'modal-close': function () { closeModal(); },
     'approve-send': function () { if (state._onApprove) state._onApprove(); },

@@ -479,7 +479,10 @@
     if (kind === 'xlsx') {
       var promptXlsx;
       if (prompt) {
-        if (state.prompt.excelPlan) {
+        if (state.filePlan && ATC.fileReport) {
+          var fm = ATC.fileReport.models(state);
+          promptXlsx = ATC.xlsx.build({ title: state.filePlan.title, sheets: fm ? fm.excel : [], charts: fm ? fm.charts : [] });
+        } else if (state.prompt.excelPlan) {
           var plan = state.prompt.excelPlan;
           promptXlsx = ATC.xlsx.build({ title: plan.title, sheets: plan.sheets, charts: plan.charts, pivots: plan.pivots });
         } else {
@@ -509,7 +512,7 @@
     var genericTitle = mode === 'generic' && state.generic ? state.generic.title
       : (mode === 'doc' && state.doc ? state.doc.title : (state.images && state.images.length ? '사진' + state.images.length + "장" : ''));
     var baseName = state.mode === 'prompt'
-      ? company + '_' + String(state.prompt.title).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) + '_' + d.replace(/-/g, '')
+      ? (state.filePlan ? '' : company + '_') + String(state.filePlan ? state.filePlan.title : state.prompt.title).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) + '_' + d.replace(/-/g, '')
       : (genericTitle
         ? company + '_' + String(genericTitle).replace(/[\\/:*?"<>|\s「」『』]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) + '_' + d.replace(/-/g, '')
         : company + '_운영점검_' + d.replace(/-/g, ''));
@@ -672,6 +675,10 @@
   }
 
   function promptExcelSheets(state) {
+    if (state.filePlan && ATC.fileReport) {
+      var fm = ATC.fileReport.models(state);
+      return fm ? fm.excel : [];
+    }
     if (state.prompt && state.prompt.excelPlan) return state.prompt.excelPlan.sheets;
     if (state.prompt && state.prompt.rule) return ruleExcelSheets(state);
     var b = promptBase(state), p = b.p;
@@ -768,6 +775,11 @@
   }
 
   function promptDocModel(state) {
+    if (state.filePlan && ATC.fileReport) {
+      return state.filePlan.mode === 'data'
+        ? ATC.fileReport.dataWordModel(state.filePlan)
+        : ATC.fileReport.docWordModel(state.filePlan);
+    }
     var b = promptBase(state), p = b.p;
     var sections = [{
       heading: '요청과 해석',
@@ -841,6 +853,11 @@
   }
 
   function promptPptModel(state) {
+    if (state.filePlan && ATC.fileReport) {
+      return state.filePlan.mode === 'data'
+        ? ATC.fileReport.dataPptModel(state.filePlan)
+        : ATC.fileReport.docPptModel(state.filePlan);
+    }
     var b = promptBase(state), p = b.p;
     var tableSections = [];
     p.sections.forEach(function (sec) {

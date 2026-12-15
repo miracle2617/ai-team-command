@@ -287,7 +287,11 @@
   var IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'heic', 'heif', 'avif'];
 
   function looksZipName(files) {
-    return !!(files && (ATC.xlsxRead.fileOf(files, 'xl/workbook.xml') || ATC.xlsxRead.fileOf(files, 'word/document.xml')));
+    return !!(files && (ATC.xlsxRead.fileOf(files, 'xl/workbook.xml') || ATC.xlsxRead.fileOf(files, 'word/document.xml') || ATC.xlsxRead.fileOf(files, 'ppt/presentation.xml')));
+  }
+
+  function looksPdfName(bytes) {
+    return !!(bytes && bytes.length > 5 && String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) === '%PDF');
   }
 
   /**
@@ -328,6 +332,38 @@
           });
           info.kind = 'docx';
           info.note = '문단 ' + doc.paragraphs.length + '개 · 표 ' + doc.tables.length + '개';
+        } else if (ext === 'pptx' || ext === 'potx' || ext === 'ppsx') {
+          var pbuf = await f.arrayBuffer();
+          var pptDoc = await ATC.fileRead.readPptx(pbuf);
+          pptDoc.name = name;
+          pptDoc.source = name;
+          result.docs.push(pptDoc);
+          pptDoc.tables.forEach(function (t) {
+            result.tables.push({ name: name + ' · ' + t.name, headers: t.headers, rows: t.rows, source: name, fromDoc: true, sheet: t.name, title: t.title || '' });
+          });
+          info.kind = 'pptx';
+          info.note = '슬라이드 ' + pptDoc.slides.length + '장 · 표 ' + pptDoc.tables.length + '개';
+        } else if (ext === 'ppt') {
+          throw new Error('구형 .ppt 는 지원하지 않습니다. PowerPoint에서 .pptx 로 저장해 올려 주세요.');
+        } else if (ext === 'pdf') {
+          var pdbuf = await f.arrayBuffer();
+          try {
+            var pdfDoc = await ATC.fileRead.readPdf(pdbuf, name);
+            pdfDoc.source = name;
+            result.docs.push(pdfDoc);
+            info.kind = 'pdf';
+            info.note = 'PDF ' + pdfDoc.pageCount + '쪽 · 문단 ' + pdfDoc.paragraphs.length + '개';
+          } catch (pdfErr) {
+            if (pdfErr.code === 'PDF_SCANNED') {
+              info.ok = false;
+              info.error = pdfErr.message;
+              info.kind = 'pdf';
+              result.errors.push({ name: name, message: pdfErr.message, code: 'PDF_SCANNED' });
+              result.files.push(info);
+              continue;
+            }
+            throw pdfErr;
+          }
         } else if (ext === 'doc') {
           throw new Error('구형 .doc 은 지원하지 않습니다. Word에서 .docx 로 저장해 올려 주세요.');
         } else if (IMAGE_EXT.indexOf(ext) >= 0 || /^image\//.test(f.type || '')) {
@@ -362,9 +398,24 @@
                 result.tables.push({ name: name + ' · ' + t.name, headers: t.headers, rows: t.rows, source: name, fromDoc: true, sheet: t.name, title: t.title || '' });
               });
               info.kind = 'docx';
+            } else if (ATC.xlsxRead.fileOf(zfiles, 'ppt/presentation.xml')) {
+              var ppt2 = await ATC.fileRead.readPptx(bytes2);
+              ppt2.name = name; ppt2.source = name;
+              result.docs.push(ppt2);
+              ppt2.tables.forEach(function (t) {
+                result.tables.push({ name: name + ' · ' + t.name, headers: t.headers, rows: t.rows, source: name, fromDoc: true, sheet: t.name, title: t.title || '' });
+              });
+              info.kind = 'pptx';
+              info.note = '슬라이드 ' + ppt2.slides.length + '장';
             } else {
-              throw new Error('압축(ZIP) 파일이라 표로 읽을 수 없습니다. Excel·Word 파일이면 그대로, 표라면 CSV 로 저장해 올려 주세요.');
+              throw new Error('압축(ZIP) 파일이라 표로 읽을 수 없습니다. Excel·Word·PowerPoint 파일이면 그대로, 표라면 CSV 로 저장해 올려 주세요.');
             }
+          } else if (looksPdfName(bytes2)) {
+            var pdfDoc2 = await ATC.fileRead.readPdf(bytes2, name);
+            pdfDoc2.source = name;
+            result.docs.push(pdfDoc2);
+            info.kind = 'pdf';
+            info.note = 'PDF ' + pdfDoc2.pageCount + '쪽';
           } else if (ATC.fileRead.looksBinary(bytes2)) {
             throw new Error('글자로 읽을 수 없는 파일입니다(사진·압축·실행 파일 등). Excel·Word·CSV·TXT·사진 파일을 올려 주세요.');
           } else {

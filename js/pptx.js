@@ -431,11 +431,7 @@
         [para(deck.typeLabel || '경영 브리핑', { size: 9.5, color: T.accentText, bold: true, spc: 120 })], {}));
       s.push(textBox(nid(), inch(5.85), inch(1.6), inch(6.9), inch(1.6),
         [para(deck.subtitle || '', { size: 15, color: T.ink, line: 1.4, font: 'head' })], {}));
-      var metas = [
-        ['작성', (deck.meta && deck.meta.author) || ''],
-        ['기준일', deck.date || ''],
-        ['데이터', deck.sourceLabel || '스마트 엔진']
-      ];
+      var metas = metaList(deck);
       metas.forEach(function (m, i) {
         s.push(textBox(nid(), inch(5.85), inch(3.6 + i * 0.62), inch(2.0), inch(0.22),
           [para(m[0], { size: 7.5, color: T.soft, bold: true })], {}));
@@ -475,11 +471,7 @@
       s.push(rect(nid(), inch(0.95), inch(4.2), inch(1.0), inch(0.05), T.onAccent));
       s.push(textBox(nid(), inch(0.95), inch(4.5), inch(9.4), inch(0.9),
         [para(deck.subtitle || '', { size: 13, color: ink, line: 1.4 })], {}));
-      var gm = [
-        ['작성', (deck.meta && deck.meta.author) || ''],
-        ['기준일', deck.date || ''],
-        ['데이터', deck.sourceLabel || '스마트 엔진']
-      ];
+      var gm = metaList(deck);
       gm.forEach(function (m, i) {
         s.push(textBox(nid(), inch(0.95 + i * 3.0), inch(6.2), inch(2.6), inch(0.22),
           [para(m[0], { size: 7.5, color: ink, bold: true })], {}));
@@ -528,11 +520,7 @@
     s.push(rect(nid(), inch(0.95), inch(4.05), inch(1.0), inch(0.05), T.accent2));
     s.push(textBox(nid(), inch(0.95), inch(4.35), inch(9.4), inch(0.9),
       [para(deck.subtitle || '', { size: 13, color: mixHex(ink, cb.color || T.darkCover, 0.28), line: 1.4 })], {}));
-    var im = [
-      ['작성', (deck.meta && deck.meta.author) || ''],
-      ['기준일', deck.date || ''],
-      ['데이터', deck.sourceLabel || '스마트 엔진']
-    ];
+    var im = metaList(deck);
     im.forEach(function (m, i) {
       s.push(textBox(nid(), inch(0.95 + i * 3.0), inch(6.15), inch(2.6), inch(0.22),
         [para(m[0], { size: 7.5, color: mixHex(ink, cb.color || T.darkCover, 0.5), bold: true })], {}));
@@ -748,8 +736,21 @@
     return { shapes: s, bg: T.bg };
   }
 
+  function metaList(deck) {
+    var list = [
+      ['작성', (deck.meta && deck.meta.author) || ''],
+      ['기준일', deck.date || ''],
+      ['데이터', deck.sourceLabel || '']
+    ];
+    return list.filter(function (m) { return String(m[1] || '').trim() !== ''; });
+  }
+
   function closingSlide(deck, page, total) {
     var s = [];
+    var cl = deck.closing || {};
+    var clKicker = cl.kicker || 'NEXT STEP';
+    var clTitle = cl.title || '점검은 끝났습니다. 결정만 남았습니다.';
+    var clLead = cl.lead || '고른 안은 담당과 기한이 붙어 실행되고, 문서와 메일로 남습니다. 외부 발송은 확인을 거칩니다.';
     var cb = coverBg();
     var bgSpec = cb.grad ? { grad: cb.grad } : cb.color;
     var ink = cb.ink;
@@ -760,13 +761,13 @@
       s.push(rect(nid(), inch(5.15), 0, inch(0.05), SH, T.accent2));
       s.push(textBox(nid(), inch(0.8), inch(2.6), inch(0.9), inch(0.04), T.onAccent));
       s.push(textBox(nid(), inch(0.8), inch(2.95), inch(4.0), inch(0.26),
-        [para('NEXT STEP', { size: 9.5, color: T.onAccent, bold: true, spc: 160 })], {}));
+        [para(clKicker, { size: 9.5, color: T.onAccent, bold: true, spc: 160 })], {}));
       s.push(textBox(nid(), inch(5.85), inch(2.2), inch(6.9), inch(0.26),
-        [para('NEXT STEP', { size: 9.5, color: T.accentText, bold: true, spc: 160 })], {}));
+        [para(clKicker, { size: 9.5, color: T.accentText, bold: true, spc: 160 })], {}));
       s.push(textBox(nid(), inch(5.85), inch(2.6), inch(6.9), inch(1.4),
-        [para('점검은 끝났습니다. 결정만 남았습니다.', { size: 26, color: T.ink, bold: true, line: 1.15, font: 'head' })], {}));
+        [para(clTitle, { size: 24, color: T.ink, bold: true, line: 1.15, font: 'head' })], {}));
       s.push(textBox(nid(), inch(5.85), inch(4.0), inch(6.6), inch(1.2),
-        [para('고른 안은 담당과 기한이 붙어 실행되고, 문서와 메일로 남습니다. 외부 발송은 확인을 거칩니다.', { size: 11, color: T.soft, line: 1.45 })], {}));
+        [para(clLead, { size: 11, color: T.soft, line: 1.45 })], {}));
       s.push(textBox(nid(), inch(5.85), inch(7.0), inch(6.9), inch(0.24),
         [para((deck.footer || 'AI TEAM COMMAND') + '  ·  ' + page + ' / ' + total, { size: 8.5, color: T.soft, align: 'r' })], {}));
       return { shapes: s, bg: bgSpec };
@@ -779,12 +780,12 @@
     var clAccent = T.accent;
     if (contrastOf(clAccent, base) < 1.8) clAccent = T.accent2;
     s.push(textBox(nid(), inch(0.95), inch(2.2), inch(9), inch(0.26),
-      [para('NEXT STEP', { size: 9.5, color: T.cover === 'ink' ? clAccent : T.accentText, bold: true, spc: 160 })], {}));
+      [para(clKicker, { size: 9.5, color: T.cover === 'ink' ? clAccent : T.accentText, bold: true, spc: 160 })], {}));
     s.push(textBox(nid(), inch(0.95), inch(2.58), inch(10.6), inch(1.0),
-      [para('점검은 끝났습니다. 결정만 남았습니다.', { size: 28, color: ink, bold: true, line: 1.15, font: 'head' })], {}));
+      [para(clTitle, { size: 26, color: ink, bold: true, line: 1.15, font: 'head' })], {}));
     s.push(rect(nid(), inch(0.95), inch(3.74), inch(1.0), inch(0.05), clAccent));
     s.push(textBox(nid(), inch(0.95), inch(4.02), inch(9.8), inch(1.0),
-      [para('고른 안은 담당과 기한이 붙어 실행되고, 문서와 메일로 남습니다. 외부 발송은 확인을 거칩니다.', { size: 11.5, color: mixHex(ink, base, 0.28), line: 1.45 })], {}));
+      [para(clLead, { size: 11.5, color: mixHex(ink, base, 0.28), line: 1.45 })], {}));
     s.push(textBox(nid(), inch(0.95), inch(5.3), inch(9), inch(0.24),
       [para(deck.footer || 'AI TEAM COMMAND', { size: 8.5, color: mixHex(ink, base, 0.5) })], {}));
     s.push(textBox(nid(), inch(11.2), inch(6.5), inch(1.5), inch(0.4),
@@ -806,6 +807,7 @@
       sourceLabel: report.sourceLabel,
       summaryTitle: report.summaryTitle,
       summaryPoints: report.summaryPoints || [],
+      closing: report.closing || null,
       footer: report.footer || 'AI TEAM COMMAND · 12 AI 에이전트 전사 운영 점검',
       photoNote: report.photoNote || ''
     };

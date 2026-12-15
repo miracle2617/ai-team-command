@@ -138,9 +138,9 @@
     if (!node) return [];
     var list = null;
     try { list = node.getElementsByTagNameNS('*', name); } catch (e) { list = null; }
-    if (list && list.length) return list;
+    if (list && list.length) return Array.prototype.slice.call(list);
     var plain = node.getElementsByTagName(name);
-    if (plain && plain.length) return plain;
+    if (plain && plain.length) return Array.prototype.slice.call(plain);
     var all = node.getElementsByTagName('*');
     var out = [];
     for (var i = 0; i < all.length; i++) if (localName(all[i]) === name) out.push(all[i]);
