@@ -25,10 +25,18 @@ def check_xlsx(path):
                 if isinstance(c.value, str) and c.value.startswith('='):
                     formulas.append((ws.title, c.coordinate, c.value))
     charts = sum(len(getattr(ws, '_charts', [])) for ws in wb.worksheets)
+    pivots = sum(len(getattr(ws, '_pivots', []) or []) for ws in wb.worksheets)
+    cf = sum(len(ws.conditional_formatting) for ws in wb.worksheets)
+    dv = sum(len(ws.data_validations.dataValidation) if ws.data_validations else 0 for ws in wb.worksheets)
+    tables = sum(len(ws.tables) for ws in wb.worksheets)
     return {
         'sheets': wb.sheetnames,
         'formulas': formulas,
         'charts': charts,
+        'pivots': pivots,
+        'cf': cf,
+        'dv': dv,
+        'tables': tables,
         'freeze': [ws.freeze_panes for ws in wb.worksheets],
         'autofilter': [str(ws.auto_filter.ref) if ws.auto_filter and ws.auto_filter.ref else None for ws in wb.worksheets],
         'widths': [round(ws.column_dimensions['A'].width or 0, 1) for ws in wb.worksheets],
@@ -112,10 +120,27 @@ def main():
             if ext == 'xlsx':
                 info = check_xlsx(path)
                 print(' sheets:', info['sheets'])
-                print(' charts:', info['charts'], '| freeze:', info['freeze'], '| filter:', info['autofilter'])
+                print(' charts:', info['charts'], '| pivots:', info['pivots'], '| cf:', info['cf'], '| dv:', info['dv'], '| tables:', info['tables'])
+                print(' freeze:', info['freeze'], '| filter:', info['autofilter'])
                 print(' formulas:', len(info['formulas']))
                 for s in info['formulas'][:4]:
                     print('   ', s[0], s[1], s[2][:88])
+                if name.startswith('adv-pivot') or name.startswith('adv-dashboard') or name.startswith('adv-two') or name.startswith('adv-attached'):
+                    need = ['SUMIFS(', 'RANK.EQ(', 'INDEX(', 'MATCH(', 'IFERROR(', 'MEDIAN(', 'STDEV.S(']
+                    text = ' '.join(f[2] for f in info['formulas'])
+                    missing = [n for n in need if n not in text]
+                    if missing:
+                        print('  !! 피벗 워크북 수식 누락:', missing)
+                        fail += 1
+                    if not info['pivots']:
+                        print('  !! 피벗 테이블을 읽지 못했습니다')
+                        fail += 1
+                    if not info['charts']:
+                        print('  !! 차트를 읽지 못했습니다')
+                        fail += 1
+                    if not info['cf'] or not info['dv'] or not info['tables']:
+                        print('  !! 조건부 서식/유효성/표 누락', info['cf'], info['dv'], info['tables'])
+                        fail += 1
                 if name.startswith('rule'):
                     text = ' '.join(f[2] for f in info['formulas'])
                     need = ['IF(', 'COUNTIF(', 'AVERAGE(', 'COUNTA(']

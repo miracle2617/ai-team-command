@@ -41,21 +41,26 @@
   /* --------------------------------------------------------------- styles */
   var XF = {
     header: 1, text: 2, number: 3, pct: 4, date: 5, title: 6, sub: 7, heading: 8,
-    totalLabel: 9, totalNumber: 10, kpiLabel: 11, kpiValue: 12, label: 13, decimal: 14, wrap: 15
+    totalLabel: 9, totalNumber: 10, kpiLabel: 11, kpiValue: 12, label: 13, decimal: 14, wrap: 15,
+    /* --- 피벗·대시보드용 추가 스타일 (16~) --- */
+    pivotHead: 16, pivotLabel: 17, pivotTotalLabel: 18, pivotTotalNumber: 19,
+    pivotNumber: 20, dashLabel: 21, dashValue: 22, dashNote: 23, center: 24,
+    gridText: 25, gridDecimal: 26, gridPct: 27, brand: 28, dashHead: 29
   };
 
   function stylesXml() {
     var numFmts =
-      '<numFmts count="5">' +
+      '<numFmts count="6">' +
       '<numFmt numFmtId="164" formatCode="#,##0"/>' +
       '<numFmt numFmtId="165" formatCode="#,##0.0"/>' +
       '<numFmt numFmtId="166" formatCode="0.0%"/>' +
       '<numFmt numFmtId="167" formatCode="yyyy-mm-dd"/>' +
       '<numFmt numFmtId="168" formatCode="#,##0;[Red]-#,##0"/>' +
+      '<numFmt numFmtId="169" formatCode="#,##0원"/>' +
       '</numFmts>';
 
     var fonts =
-      '<fonts count="7">' +
+      '<fonts count="11">' +
       '<font><sz val="10"/><color rgb="FF' + INK + '"/><name val="맑은 고딕"/><family val="2"/></font>' +
       '<font><sz val="9.5"/><b/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/><family val="2"/></font>' +
       '<font><sz val="10"/><b/><color rgb="FF' + INK + '"/><name val="맑은 고딕"/><family val="2"/></font>' +
@@ -63,15 +68,23 @@
       '<font><sz val="15"/><b/><color rgb="FF' + INK + '"/><name val="맑은 고딕"/><family val="2"/></font>' +
       '<font><sz val="10.5"/><b/><color rgb="FF' + ACCENT + '"/><name val="맑은 고딕"/><family val="2"/></font>' +
       '<font><sz val="14"/><b/><color rgb="FF' + INK + '"/><name val="맑은 고딕"/><family val="2"/></font>' +
+      '<font><sz val="18"/><b/><color rgb="FF' + INK + '"/><name val="맑은 고딕"/><family val="2"/></font>' +
+      '<font><sz val="8.5"/><color rgb="FF' + MUTED + '"/><name val="맑은 고딕"/><family val="2"/></font>' +
+      '<font><sz val="9"/><b/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/><family val="2"/></font>' +
+      '<font><sz val="9"/><b/><color rgb="FF' + INK + '"/><name val="맑은 고딕"/><family val="2"/></font>' +
       '</fonts>';
 
     var fills =
-      '<fills count="5">' +
+      '<fills count="9">' +
       '<fill><patternFill patternType="none"/></fill>' +
       '<fill><patternFill patternType="gray125"/></fill>' +
       '<fill><patternFill patternType="solid"><fgColor rgb="FF' + HEAD_BG + '"/><bgColor indexed="64"/></patternFill></fill>' +
       '<fill><patternFill patternType="solid"><fgColor rgb="FF' + SOFT + '"/><bgColor indexed="64"/></patternFill></fill>' +
       '<fill><patternFill patternType="solid"><fgColor rgb="FF' + ACCENT_SOFT + '"/><bgColor indexed="64"/></patternFill></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/><bgColor indexed="64"/></patternFill></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFE8F5E9"/><bgColor indexed="64"/></patternFill></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFFDE7E7"/><bgColor indexed="64"/></patternFill></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF4E5"/><bgColor indexed="64"/></patternFill></fill>' +
       '</fills>';
 
     var borders =
@@ -81,6 +94,14 @@
       '<border><left style="thin"><color rgb="FF' + LINE + '"/></left><right style="thin"><color rgb="FF' + LINE + '"/></right>' +
       '<top style="thin"><color rgb="FF' + LINE + '"/></top><bottom style="thin"><color rgb="FF' + LINE + '"/></bottom><diagonal/></border>' +
       '</borders>';
+
+    /* 조건부 서식 전용 차이 서식(dxf) — 값에 따라 색이 바뀐다 */
+    var dxfs = '<dxfs count="4">' +
+      '<dxf><font><b/><color rgb="FF1F7A3D"/></font><fill><patternFill><bgColor rgb="FFE8F5E9"/></patternFill></fill></dxf>' +
+      '<dxf><font><b/><color rgb="FFB42318"/></font><fill><patternFill><bgColor rgb="FFFDE7E7"/></patternFill></fill></dxf>' +
+      '<dxf><font><b/><color rgb="FFA15C00"/></font><fill><patternFill><bgColor rgb="FFFFF4E5"/></patternFill></fill></dxf>' +
+      '<dxf><font><b/><color rgb="FF2F5BD7"/></font><fill><patternFill><bgColor rgb="FFEAF0FB"/></patternFill></fill></dxf>' +
+      '</dxfs>';
 
     function xf(numFmtId, fontId, fillId, borderId, align) {
       var inner = align ? '<alignment ' + align + '/>' : '';
@@ -93,7 +114,7 @@
       return '<xf ' + attrs + '>' + inner + '</xf>';
     }
 
-    var cellXfs = '<cellXfs count="16">' +
+    var cellXfs = '<cellXfs count="30">' +
       xf(0, 0, 0, 0, '') +                                                   // 0 default
       xf(0, 1, 2, 0, 'vertical="center" horizontal="center" wrapText="1"') +  // 1 header
       xf(0, 0, 0, 1, 'vertical="center"') +                                   // 2 text
@@ -110,6 +131,20 @@
       xf(0, 2, 0, 0, 'vertical="center"') +                                   // 13 label (bold, no border)
       xf(165, 0, 0, 1, 'vertical="center" horizontal="right"') +              // 14 decimal
       xf(0, 0, 0, 1, 'vertical="top" wrapText="1"') +                         // 15 wrap text
+      xf(0, 1, 2, 2, 'vertical="center" horizontal="center" wrapText="1"') +  // 16 pivot head
+      xf(0, 0, 5, 2, 'vertical="center"') +                                   // 17 pivot label
+      xf(0, 2, 3, 2, 'vertical="center"') +                                   // 18 pivot total label
+      xf(164, 2, 3, 2, 'vertical="center" horizontal="right"') +              // 19 pivot total number
+      xf(164, 0, 0, 2, 'vertical="center" horizontal="right"') +              // 20 pivot number
+      xf(0, 3, 5, 2, 'vertical="center" wrapText="1"') +                      // 21 dash label
+      xf(0, 7, 5, 2, 'vertical="center" horizontal="left"') +                 // 22 dash value
+      xf(0, 8, 5, 2, 'vertical="center" wrapText="1"') +                      // 23 dash note
+      xf(0, 0, 5, 2, 'vertical="center" horizontal="center"') +              // 24 center
+      xf(0, 0, 5, 2, 'vertical="center"') +                                   // 25 grid text
+      xf(165, 0, 0, 2, 'vertical="center" horizontal="right"') +              // 26 grid decimal
+      xf(166, 0, 0, 2, 'vertical="center" horizontal="right"') +              // 27 grid pct
+      xf(0, 1, 2, 0, 'vertical="center" horizontal="left"') +                 // 28 brand bar
+      xf(0, 9, 2, 2, 'vertical="center" horizontal="left" wrapText="1"') +    // 29 section head
       '</cellXfs>';
 
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -118,6 +153,8 @@
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
       cellXfs +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+      dxfs +
+      '<tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleMedium9"/>' +
       '</styleSheet>';
   }
 
@@ -192,6 +229,9 @@
     blocks.forEach(function (b) {
       if (b.t === 'table') nCols = Math.max(nCols, (b.cols || []).length);
       if (b.t === 'kpi') nCols = Math.max(nCols, (b.items || []).length);
+      if (b.t === 'grid') {
+        (b.rows || []).forEach(function (r) { nCols = Math.max(nCols, (r || []).length); });
+      }
     });
 
     /* 열 너비: 내용 길이를 실제로 재서 '###' 이 나오지 않게 한다 (한글은 2칸) */
@@ -210,6 +250,16 @@
     }
     var widths = new Array(nCols).fill(0);
     blocks.forEach(function (b) {
+      if (b.t === 'grid') {
+        (b.widths || []).forEach(function (w, i) { widths[i] = Math.max(widths[i], w || 0); });
+        (b.rows || []).forEach(function (row) {
+          (row || []).forEach(function (v, i) {
+            if (typeof v === 'number') widths[i] = Math.max(widths[i], String(Math.round(v)).length + 3);
+            else if (v !== null && v !== undefined && v !== '') widths[i] = Math.max(widths[i], dispLen(v, { type: 'text' }) + 2);
+          });
+        });
+        return;
+      }
       if (b.t !== 'table') return;
       (b.cols || []).forEach(function (col, i) {
         var longest = dispLen(col.label || '', col);
@@ -271,13 +321,56 @@
         var labelCells = '', valueCells = '';
         items.forEach(function (it, idx) {
           labelCells += '<c r="' + cellRef(idx, r + 1) + '" s="' + XF.kpiLabel + '" t="inlineStr"><is><t>' + esc(it.label || '') + '</t></is></c>';
-          valueCells += '<c r="' + cellRef(idx, r + 2) + '" s="' + XF.kpiValue + '" t="inlineStr"><is><t>' + esc(it.value || '') + '</t></is></c>';
+          if (it.formula) {
+            var isStr = typeof it.cached === 'string';
+            valueCells += '<c r="' + cellRef(idx, r + 2) + '" s="' + XF.kpiValue + '"' + (isStr ? ' t="str"' : '') + '><f>' + esc(it.formula) + '</f>' +
+              (it.cached === undefined || it.cached === null || it.cached === '' ? '' : '<v>' + (isStr ? esc(it.cached) : it.cached) + '</v>') + '</c>';
+          } else {
+            valueCells += '<c r="' + cellRef(idx, r + 2) + '" s="' + XF.kpiValue + '" t="inlineStr"><is><t>' + esc(it.value || '') + '</t></is></c>';
+          }
         });
         row(labelCells, 16);
         row(valueCells, 26);
         for (var k = items.length; k < nCols; k++) {
           rowsXml[rowsXml.length - 1] = rowsXml[rowsXml.length - 1].replace('</row>', '<c r="' + cellRef(k, r) + '" s="' + XF.kpiValue + '"/></row>');
           rowsXml[rowsXml.length - 2] = rowsXml[rowsXml.length - 2].replace('</row>', '<c r="' + cellRef(k, r - 1) + '" s="' + XF.kpiLabel + '"/></row>');
+        }
+        return;
+      }
+      if (b.t === 'grid') {
+        var gRows = b.rows || [];
+        var gTypes = b.types || [];
+        var hRows = b.headerRows === undefined ? 1 : b.headerRows;
+        var firstGridRow = r + 1;
+        var nGridCols = 0;
+        gRows.forEach(function (line, ri) {
+          nGridCols = Math.max(nGridCols, (line || []).length);
+          var isHead = ri < hRows;
+          var isTotal = b.totalRow && ri === gRows.length - 1;
+          var cells = '';
+          (line || []).forEach(function (v, ci) {
+            var ref = cellRef(ci, r + 1);
+            var type = gTypes[ci] || 'text';
+            var isNum = type === 'number' || type === 'decimal' || type === 'pct';
+            var style;
+            if (isHead) style = XF.pivotHead;
+            else if (isTotal) style = isNum ? XF.pivotTotalNumber : XF.pivotTotalLabel;
+            else if (isNum) style = type === 'decimal' ? XF.gridDecimal : (type === 'pct' ? XF.gridPct : XF.pivotNumber);
+            else style = XF.gridText;
+            var n2 = isNum ? C.toNumber(v) : null;
+            if (isNum && n2 !== null) {
+              cells += '<c r="' + ref + '" s="' + style + '"><v>' + n2 + '</v></c>';
+            } else if (v === null || v === undefined || v === '') {
+              cells += '<c r="' + ref + '" s="' + style + '"/>';
+            } else {
+              cells += '<c r="' + ref + '" s="' + style + '" t="inlineStr"><is><t>' + esc(v) + '</t></is></c>';
+            }
+          });
+          row(cells, isHead ? 26 : 19);
+        });
+        if (b.mark) {
+          sheet.__marks = sheet.__marks || {};
+          sheet.__marks[b.mark] = { row: firstGridRow, nRows: gRows.length, nCols: nGridCols };
         }
         return;
       }
@@ -363,7 +456,9 @@
             } else if (col.type === 'number' || col.type === 'decimal' || col.type === 'pct') {
               var fn = col.shareOf !== undefined ? 'SUM' : (col.type === 'pct' ? 'AVERAGE' : (b.totalFn || 'SUM'));
               var range = cellRef(i, firstData) + ':' + cellRef(i, lastData);
-              tcells += '<c r="' + ref + '" s="' + (col.type === 'pct' ? XF.pct : XF.totalNumber) + '"><f>' + fn + '(' + range + ')</f></c>';
+              var cache = b.totalCache && typeof b.totalCache[i] === 'number' && isFinite(b.totalCache[i])
+                ? '<v>' + b.totalCache[i] + '</v>' : '';
+              tcells += '<c r="' + ref + '" s="' + (col.type === 'pct' ? XF.pct : XF.totalNumber) + '"><f>' + fn + '(' + range + ')</f>' + cache + '</c>';
             } else {
               tcells += '<c r="' + ref + '" s="' + XF.totalLabel + '"/>';
             }
@@ -384,11 +479,22 @@
     }).join('') + '</cols>';
 
     var freeze = sheet.freeze || (filters.length ? filters[0].first : 0);
-    var views = '<sheetViews><sheetView workbookViewId="0"' + (sheet.tabSelected ? ' tabSelected="1"' : '') + '>' +
+    var views = '<sheetViews><sheetView workbookViewId="0"' + (sheet.tabSelected ? ' tabSelected="1"' : '') +
+      (sheet.showGrid === false ? ' showGridLines="0"' : '') + '>' +
       (freeze ? '<pane ySplit="' + freeze + '" topLeftCell="A' + (freeze + 1) + '" activePane="bottomLeft" state="frozen"/>' : '') +
       '<selection ' + (freeze ? 'pane="bottomLeft" ' : '') + 'activeCell="A1" sqref="A1"/></sheetView></sheetViews>';
 
     var dimension = 'A1:' + colLetter(nCols) + Math.max(1, r);
+
+    var cfXml = ATC.xlsxAdv ? ATC.xlsxAdv.conditionalFormattingXml(sheet.conditionalFormats) : '';
+    var dvXml = ATC.xlsxAdv ? ATC.xlsxAdv.dataValidationsXml(sheet.dataValidations) : '';
+    var rIds = sheet.__relIds || {};
+    var tableXml = '';
+    if (sheet.__tables && sheet.__tables.length) {
+      tableXml = '<tableParts count="' + sheet.__tables.length + '">' + sheet.__tables.map(function (t) {
+        return '<tablePart r:id="' + t.rId + '"/>';
+      }).join('') + '</tableParts>';
+    }
 
     sheet.__rows = { first: mainFirst, last: mainLast };
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -403,15 +509,22 @@
       (merges.length ? '<mergeCells count="' + merges.length + '">' + merges.map(function (m) {
         return '<mergeCell ref="' + m + '"/>';
       }).join('') + '</mergeCells>' : '') +
+      cfXml +
+      dvXml +
       '<pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>' +
-      '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
-      (sheet.__drawing ? '<drawing r:id="rId1"/>' : '') +
+      '<pageSetup orientation="' + (sheet.orientation || 'landscape') + '" fitToWidth="1" fitToHeight="0"/>' +
+      (rIds.drawing ? '<drawing r:id="' + rIds.drawing + '"/>' : '') +
+      tableXml +
       '</worksheet>';
   }
 
-  function workbookXml(sheets) {
+  function workbookXml(sheets, pivots) {
     var sheetEls = sheets.map(function (s, i) {
       return '<sheet name="' + esc(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+    }).join('');
+    /* pivotCaches 는 calcPr 뒤에 온다 (스키마 순서) */
+    var cacheEls = (pivots || []).map(function (pv) {
+      return '<pivotCache cacheId="' + pv.cacheId + '" r:id="rId' + (sheets.length + 2 + (pv.__index - 1)) + '"/>';
     }).join('');
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
@@ -420,21 +533,41 @@
       '<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="24000" windowHeight="14000" activeTab="0"/></bookViews>' +
       '<sheets>' + sheetEls + '</sheets>' +
       '<calcPr calcId="191029" fullCalcOnLoad="1"/>' +
+      (cacheEls ? '<pivotCaches>' + cacheEls + '</pivotCaches>' : '') +
       '</workbook>';
   }
 
-  function workbookRels(sheets) {
+  function workbookRels(sheets, pivots) {
     var rels = sheets.map(function (s, i) {
-      return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
+      return '<Relationship Id="rId' + (i + 1) + '" Type="' + REL.worksheet + '" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
     }).join('');
-    rels += '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>';
+    rels += '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + REL.styles + '" Target="styles.xml"/>';
+    (pivots || []).forEach(function (pv) {
+      rels += '<Relationship Id="rId' + (sheets.length + 1 + pv.__index) + '" Type="' + REL.pivotCacheDefinition + '" Target="pivotCache/pivotCacheDefinition' + pv.cacheId + '.xml"/>';
+    });
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels + '</Relationships>';
   }
 
-  function contentTypes(sheets, charts) {
+  function contentTypes(sheets, charts, tableParts, pivots) {
     var overrides = sheets.map(function (s, i) {
       return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+    }).join('');
+    var chartOverrides = (charts || []).map(function (c) {
+      return '<Override PartName="/xl/charts/chart' + c.__chartIndex + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>';
+    }).join('');
+    var drawingOverrides = sheets.map(function (s, i) {
+      return s.__relIds && s.__relIds.drawing
+        ? '<Override PartName="/xl/drawings/drawing' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>'
+        : '';
+    }).join('');
+    var tableOverrides = (tableParts || []).map(function (t) {
+      return '<Override PartName="/xl/tables/table' + t.spec.id + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>';
+    }).join('');
+    var pivotOverrides = (pivots || []).map(function (pv) {
+      return '<Override PartName="/xl/pivotCache/pivotCacheDefinition' + pv.cacheId + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml"/>' +
+        '<Override PartName="/xl/pivotCache/pivotCacheRecords' + pv.cacheId + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml"/>' +
+        '<Override PartName="/xl/pivotTables/pivotTable' + pv.__index + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml"/>';
     }).join('');
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -443,10 +576,7 @@
       '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
       overrides +
       '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
-      (charts || []).map(function (c, i) {
-        return '<Override PartName="/xl/charts/chart' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>' +
-          '<Override PartName="/xl/drawings/drawing' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
-      }).join('') +
+      chartOverrides + drawingOverrides + tableOverrides + pivotOverrides +
       '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
       '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' +
       '</Types>';
@@ -483,131 +613,153 @@
   }
 
 
-  /* ---------------------------------------------------------- 네이티브 차트 */
-  function chartXml(spec, sheetName, first, last) {
-    var esc2 = esc;
-    function catRef(col) { return "'" + sheetName.replace(/'/g, "''") + "'!$" + col + '$' + first + ':$' + col + '$' + last; }
-    function strCache(vals) {
-      return '<c:strCache><c:ptCount val="' + vals.length + '"/>' + vals.map(function (v, i) {
-        return '<c:pt idx="' + i + '"><c:v>' + esc2(String(v)) + '</c:v></c:pt>';
-      }).join('') + '</c:strCache>';
-    }
-    function numCache(vals) {
-      return '<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="' + vals.length + '"/>' + vals.map(function (v, i) {
-        return '<c:pt idx="' + i + '"><c:v>' + (Number(v) || 0) + '</c:v></c:pt>';
-      }).join('') + '</c:numCache>';
-    }
-    var cats = spec.cats || [];
-    var seriesXml = (spec.series || []).map(function (se, i) {
-      return '<c:ser><c:idx val="' + i + '"/><c:order val="' + i + '"/>' +
-        '<c:tx><c:v>' + esc2(se.name) + '</c:v></c:tx>' +
-        '<c:spPr><a:solidFill><a:srgbClr val="' + (se.color || '2F5BD7') + '"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>' +
-        '<c:cat><c:strRef><c:f>' + esc2(catRef(spec.catCol)) + '</c:f>' + strCache(cats) + '</c:strRef></c:cat>' +
-        '<c:val><c:numRef><c:f>' + esc2(catRef(se.col)) + '</c:f>' + numCache(se.values || []) + '</c:numRef></c:val>' +
-        '</c:ser>';
-    }).join('');
+  /* ------------------------------------------------------------ 파트 조립 */
+  /* 차트·조건부 서식·데이터 유효성·표·피벗은 xlsx-adv / xlsx-pivot 모듈이 만든다.
+     여기서는 시트별 관계(rId)를 정하고 파트를 모으는 일만 한다. */
 
-    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ' +
-      'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
-      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-      '<c:date1904 val="0"/><c:lang val="ko-KR"/><c:roundedCorners val="0"/>' +
-      '<c:chart>' +
-      '<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"><a:solidFill><a:srgbClr val="111827"/></a:solidFill><a:latin typeface="맑은 고딕"/><a:ea typeface="맑은 고딕"/></a:defRPr></a:pPr>' +
-      '<a:r><a:rPr lang="ko-KR" sz="1200" b="1"/><a:t>' + esc2(spec.title || '') + '</a:t></a:r></a:p></c:rich></c:tx>' +
-      '<c:overlay val="0"/></c:title>' +
-      '<c:autoTitleDeleted val="0"/>' +
-      '<c:plotArea><c:layout/>' +
-      '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>' +
-      seriesXml +
-      '<c:gapWidth val="70"/><c:overlap val="-10"/>' +
-      '<c:axId val="111111111"/><c:axId val="222222222"/></c:barChart>' +
-      '<c:catAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>' +
-      '<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>' +
-      '<c:spPr><a:ln><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:ln></c:spPr>' +
-      '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="800"><a:solidFill><a:srgbClr val="475569"/></a:solidFill><a:latin typeface="맑은 고딕"/><a:ea typeface="맑은 고딕"/></a:defRPr></a:pPr><a:endParaRPr lang="ko-KR"/></a:p></c:txPr>' +
-      '<c:crossAx val="222222222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>' +
-      '<c:valAx><c:axId val="222222222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/>' +
-      '<c:majorGridlines><c:spPr><a:ln><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>' +
-      '<c:numFmt formatCode="#,##0" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>' +
-      '<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>' +
-      '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="800"><a:solidFill><a:srgbClr val="475569"/></a:solidFill><a:latin typeface="맑은 고딕"/><a:ea typeface="맑은 고딕"/></a:defRPr></a:pPr><a:endParaRPr lang="ko-KR"/></a:p></c:txPr>' +
-      '<c:crossAx val="111111111"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>' +
-      '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>' +
-      '</c:plotArea>' +
-      '<c:legend><c:legendPos val="b"/><c:overlay val="0"/><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="800"><a:solidFill><a:srgbClr val="475569"/></a:solidFill><a:latin typeface="맑은 고딕"/><a:ea typeface="맑은 고딕"/></a:defRPr></a:pPr><a:endParaRPr lang="ko-KR"/></a:p></c:txPr></c:legend>' +
-      '<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/>' +
-      '</c:chart>' +
-      '<c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></a:ln></c:spPr>' +
-      '</c:chartSpace>';
-  }
+  var REL = {
+    worksheet: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet',
+    styles: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles',
+    drawing: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing',
+    chart: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart',
+    table: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/table',
+    pivotTable: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable',
+    pivotCacheDefinition: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition',
+    pivotCacheRecords: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords'
+  };
 
-  function drawingXml(fromRow) {
-    var r0 = Math.max(0, fromRow || 0);
-    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ' +
-      'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
-      'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ' +
-      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-      '<xdr:twoCellAnchor editAs="oneCell">' +
-      '<xdr:from><xdr:col>0</xdr:col><xdr:colOff>190500</xdr:colOff><xdr:row>' + r0 + '</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>' +
-      '<xdr:to><xdr:col>8</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>' + (r0 + 17) + '</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>' +
-      '<xdr:graphicFrame macro="">' +
-      '<xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="차트 1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>' +
-      '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>' +
-      '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">' +
-      '<c:chart r:id="rId1"/></a:graphicData></a:graphic>' +
-      '</xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>';
-  }
-
-  function drawingRels() {
-    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>' +
-      '</Relationships>';
-  }
-
-  function sheetDrawingRels() {
-    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>' +
-      '</Relationships>';
+  function drawingXml(sheetCharts) {
+    return ATC.xlsxAdv.drawingXml(sheetCharts);
   }
 
   function build(workbook) {
     var used = {};
-    var chartList = workbook.charts || [];
+    var adv = ATC.xlsxAdv;
+    var charts = (workbook.charts || []).slice();
+    var pivots = (workbook.pivots || []).slice();
     var sheets = (workbook.sheets || []).map(function (s) {
       return Object.assign({}, s, { name: sheetSafeName(s.name || s.title, used) });
     });
     if (!sheets.length) {
       sheets = [{ name: '요약', blocks: [{ t: 'title', text: workbook.title || '데이터' }, { t: 'note', text: '내용이 없습니다.' }] }];
     }
-    var files = [
-      { name: '[Content_Types].xml', data: contentTypes(sheets, chartList) },
-      { name: '_rels/.rels', data: rootRels() },
-      { name: 'xl/workbook.xml', data: workbookXml(sheets) },
-      { name: 'xl/_rels/workbook.xml.rels', data: workbookRels(sheets) },
-      { name: 'xl/styles.xml', data: stylesXml() }
-    ];
-    var sheetXmls = sheets.map(function (s) { return sheetXml(s); });
-    chartList.forEach(function (ch) {
-      if (sheets[ch.sheetIndex]) sheets[ch.sheetIndex].__drawing = true;
+
+    /* 1) 시트별로 들어갈 파트를 모으고 관계 ID 를 미리 배정한다 */
+    var perSheet = sheets.map(function () { return { charts: [], tables: [], pivots: [], rIds: {} }; });
+    charts.forEach(function (ch) {
+      var i = ch.sheetIndex || 0;
+      ch.__chartIndex = charts.indexOf(ch) + 1;
+      perSheet[i].charts.push(ch);
     });
-    sheetXmls = sheets.map(function (s) { return sheetXml(s); });
+    var tableParts = [];
+    sheets.forEach(function (s, i) {
+      (s.tables || []).forEach(function (t) {
+        var id = tableParts.length + 1;
+        var spec = Object.assign({ id: id, name: t.name || adv.tableName(t.seed || s.name, id) }, t);
+        tableParts.push({ sheetIndex: i, spec: spec });
+        perSheet[i].tables.push(spec);
+      });
+    });
+    pivots.forEach(function (pv, pi) {
+      pv.__index = pi + 1;
+      pv.cacheId = pi + 1;
+      perSheet[pv.sheetIndex || 0].pivots.push(pv);
+    });
+
+    sheets.forEach(function (s, i) {
+      var rels = {};
+      var n = 1;
+      if (perSheet[i].charts.length) { rels.drawing = 'rId' + n++; }
+      perSheet[i].tables.forEach(function (t) { t.rId = 'rId' + n++; });
+      perSheet[i].pivots.forEach(function (p) { p.rId = 'rId' + n++; });
+      s.__relIds = rels;
+      s.__tables = perSheet[i].tables;
+      s.__charts = perSheet[i].charts;
+    });
+
+    /* 2) 시트 XML — 이때 표 블록 위치(__marks)가 기록된다 */
+    var sheetXmls = sheets.map(function (s) { return sheetXml(s); });
+
+    /* 3) 피벗 파트 — 방금 기록한 피벗 표 위치를 ref 로 쓴다 */
+    var files = [];
+    pivots.forEach(function (pv) {
+      var sheet = sheets[pv.sheetIndex || 0];
+      var mark = (sheet.__marks || {})[pv.mark] || { row: 1, nCols: pv.nCols || 3, nRows: 10 };
+      var lastCol = colLetter(Math.max(1, mark.nCols));
+      var ref = 'A' + mark.row + ':' + lastCol + (mark.row + Math.max(0, mark.nRows) - 1);
+      var calc = ATC.pivot.compute(pv);
+      var cacheId = pv.cacheId;
+      files.push({ name: 'xl/pivotCache/pivotCacheDefinition' + cacheId + '.xml', data: ATC.pivot.cacheXml(pv, cacheId) });
+      files.push({ name: 'xl/pivotCache/pivotCacheRecords' + cacheId + '.xml', data: ATC.pivot.recordsXml(pv) });
+      files.push({
+        name: 'xl/pivotCache/_rels/pivotCacheDefinition' + cacheId + '.xml.rels',
+        data: adv.rels([{ id: 'rId1', type: REL.pivotCacheRecords, target: 'pivotCacheRecords' + cacheId + '.xml' }])
+      });
+      files.push({ name: 'xl/pivotTables/pivotTable' + pv.__index + '.xml', data: ATC.pivot.tableXml(pv, ref, cacheId, calc) });
+      files.push({
+        name: 'xl/pivotTables/_rels/pivotTable' + pv.__index + '.xml.rels',
+        data: adv.rels([{ id: 'rId1', type: REL.pivotCacheDefinition, target: '../pivotCache/pivotCacheDefinition' + cacheId + '.xml' }])
+      });
+    });
+
+    /* 4) 차트 + 드로잉 — 시트마다 하나의 드로잉에 여러 차트를 얹는다 */
+    sheets.forEach(function (s, i) {
+      var list = perSheet[i].charts;
+      if (!list.length) return;
+      var anchors = [];
+      var meta = s.__rows || { first: 2, last: 12 };
+      list.forEach(function (ch, k) {
+        var srcSheet = ch.sourceSheet ? sheets[sheets.indexOf(sheets.filter(function (x) { return x.name === ch.sourceSheet; })[0])] : s;
+        var srcName = ch.sourceSheet || s.name;
+        var srcMeta = ch.srcRows || (ch.sourceSheet ? null : meta) || { first: 2, last: 12 };
+        var first = ch.firstRow || (srcMeta && srcMeta.first) || 2;
+        var last = ch.lastRow || (srcMeta && srcMeta.last) || 12;
+        files.push({ name: 'xl/charts/chart' + ch.__chartIndex + '.xml', data: adv.chartXml(ch, srcName, first, last) });
+        var anchor = ch.anchor || {
+          from: { col: 0, row: (meta.last || 12) + 2 + k * 19 },
+          to: { col: 8, row: (meta.last || 12) + 2 + k * 19 + 17 }
+        };
+        anchors.push({ rId: 'rId' + (k + 1), name: ch.title || ('차트 ' + (k + 1)), from: anchor.from, to: anchor.to });
+      });
+      var dIdx = i + 1;
+      files.push({ name: 'xl/drawings/drawing' + dIdx + '.xml', data: adv.drawingXml(anchors) });
+      files.push({
+        name: 'xl/drawings/_rels/drawing' + dIdx + '.xml.rels',
+        data: adv.rels(list.map(function (ch, k) {
+          return { id: 'rId' + (k + 1), type: REL.chart, target: '../charts/chart' + ch.__chartIndex + '.xml' };
+        }))
+      });
+      s.__drawingFile = dIdx;
+      s.__anchors = anchors;
+    });
+
+    /* 5) 시트 관계 파일 */
+    sheets.forEach(function (s, i) {
+      var rels = [];
+      if (s.__relIds.drawing) rels.push({ id: s.__relIds.drawing, type: REL.drawing, target: '../drawings/drawing' + (i + 1) + '.xml' });
+      (s.__tables || []).forEach(function (t) {
+        rels.push({ id: t.rId, type: REL.table, target: '../tables/table' + t.id + '.xml' });
+        files.push({ name: 'xl/tables/table' + t.id + '.xml', data: adv.tableXml(t) });
+      });
+      perSheet[i].pivots.forEach(function (p) {
+        rels.push({ id: p.rId, type: REL.pivotTable, target: '../pivotTables/pivotTable' + p.__index + '.xml' });
+      });
+      if (rels.length) files.push({ name: 'xl/worksheets/_rels/sheet' + (i + 1) + '.xml.rels', data: adv.rels(rels) });
+    });
+
+    /* 6) 시트 본문과 나머지 파트 */
     sheets.forEach(function (s, i) {
       files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: sheetXmls[i] });
-      if (s.__drawing) {
-        files.push({ name: 'xl/worksheets/_rels/sheet' + (i + 1) + '.xml.rels', data: sheetDrawingRels() });
-      }
     });
-    chartList.forEach(function (ch, i) {
-      var sh = sheets[ch.sheetIndex];
-      var meta = sh.__rows || { first: 2, last: 2 };
-      files.push({ name: 'xl/charts/chart' + (i + 1) + '.xml', data: chartXml(ch, sh.name, meta.first, meta.last) });
-      files.push({ name: 'xl/drawings/drawing' + (i + 1) + '.xml', data: drawingXml((meta.last || 10) + 1) });
-      files.push({ name: 'xl/drawings/_rels/drawing' + (i + 1) + '.xml.rels', data: drawingRels() });
-    });
+
+    var head = [
+      { name: '[Content_Types].xml', data: contentTypes(sheets, charts, tableParts, pivots) },
+      { name: '_rels/.rels', data: rootRels() },
+      { name: 'xl/workbook.xml', data: workbookXml(sheets, pivots) },
+      { name: 'xl/_rels/workbook.xml.rels', data: workbookRels(sheets, pivots) },
+      { name: 'xl/styles.xml', data: stylesXml() }
+    ];
+    files = head.concat(files);
     files.push({ name: 'docProps/core.xml', data: coreXml(workbook.title) });
     files.push({ name: 'docProps/app.xml', data: appXml() });
     return ATC.zip.zip(files);

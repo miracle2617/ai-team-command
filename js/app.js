@@ -200,9 +200,10 @@
         '<span class="drop-ico">📄</span><b>다른 파일 올리기</b><em>.xlsx · .csv · .tsv · .json</em>' +
         '</label>' +
         '<div class="or"><span>또는 글로 요청</span></div>' +
-        '<textarea id="promptInput" class="prompt-input" rows="2" placeholder="예) 수학점수 80점 이상은 합격 80점 미만은 불합격을 엑셀파일로 만들어줘">' + h(state.promptText || '') + '</textarea>' +
+        '<textarea id="promptInput" class="prompt-input" rows="2" placeholder="예) 부서별 매출 피벗 테이블과 차트, 대시보드 만들어줘">' + h(state.promptText || '') + '</textarea>' +
         '<div class="chips">' +
         '<button class="chip-btn" data-act="ex-prompt" data-v="수학점수 80점 이상은 합격 80점 미만은 불합격을 엑셀파일로 만들어줘">합격 판정표</button>' +
+        '<button class="chip-btn" data-act="ex-prompt" data-v="부서별 매출 피벗 테이블과 차트, 대시보드 만들어줘">피벗·대시보드</button>' +
         '<button class="chip-btn" data-act="ex-prompt" data-v="신규 프로젝트 착수 보고서 PPT와 워드, 일정 엑셀 만들어줘">착수 보고서</button>' +
         '</div>' +
         '<button class="btn ghost block" data-act="prompt-run">글로 문서 만들기 →</button>' +
@@ -220,9 +221,11 @@
       '</label>' +
       '<button class="link block" data-act="xlsx-tip">어떤 열이 필요한지 보기</button>' +
       '<div class="or"><span>또는 글로 요청</span></div>' +
-      '<textarea id="promptInput" class="prompt-input" rows="3" placeholder="예) 수학점수 80점 이상은 합격 80점 미만은 불합격을 엑셀파일로 만들어줘">' + h(state.promptText || '') + '</textarea>' +
+      '<textarea id="promptInput" class="prompt-input" rows="3" placeholder="예) 부서별 매출 피벗 테이블과 차트, 대시보드 만들어줘">' + h(state.promptText || '') + '</textarea>' +
       '<div class="chips">' +
       '<button class="chip-btn" data-act="ex-prompt" data-v="수학점수 80점 이상은 합격 80점 미만은 불합격을 엑셀파일로 만들어줘">합격 판정표</button>' +
+      '<button class="chip-btn" data-act="ex-prompt" data-v="부서별 매출 피벗 테이블과 차트, 대시보드 만들어줘">피벗·대시보드</button>' +
+      '<button class="chip-btn" data-act="ex-prompt" data-v="지점별·월별 피벗 분석 대시보드 만들어줘">지점×월 대시보드</button>' +
       '<button class="chip-btn" data-act="ex-prompt" data-v="신규 프로젝트 착수 보고서 PPT와 워드, 일정 엑셀 만들어줘">착수 보고서</button>' +
       '<button class="chip-btn" data-act="ex-prompt" data-v="고객 불만 감소 대책 회의록이랑 메일 초안 써줘">불만 대책</button>' +
       '</div>' +
@@ -372,7 +375,9 @@
   /* ------------------------------------------------------------- 프롬프트 결과 */
   function promptWorkspaceHtml() {
     var p = state.prompt;
-    var label = { docx: ['Word', '보고서 · 결재란', '📝'], pptx: ['PowerPoint', '보고용 16:9', '📈'], xlsx: ['Excel', '판정·일정·KPI', '📊'], mail: ['메일 초안', '검토 요청', '✉️'] };
+    var eplan = p.excelPlan;
+    var label = { docx: ['Word', '보고서 · 결재란', '📝'], pptx: ['PowerPoint', '보고용 16:9', '📈'], xlsx: ['Excel', '피벗·차트·대시보드', '📊'], mail: ['메일 초안', '검토 요청', '✉️'] };
+    if (eplan) return planWorkspaceHtml(p, eplan, label);
     return '<div class="workspace">' +
       '<aside class="ws-side"><div class="side-card">' +
       '<div class="side-head"><span class="step-dot">1</span><div><h2>요청을 이렇게 이해했어요</h2><p>다르면 다시 써 주세요.</p></div></div>' +
@@ -404,6 +409,43 @@
         '<code>평균 =AVERAGE(C6:C17)</code>' +
         '<p class="muted small">점수를 바꾸면 판정이 자동으로 다시 계산됩니다.</p></div>'
         : '<div class="mini-doc"><span class="mini-label">안내</span><p>첨부 데이터가 없어 수치는 비워 두었습니다. 필요한 값만 채우면 됩니다.</p></div>') +
+      '</div></aside>' +
+      '</div>';
+  }
+
+  /* 피벗·대시보드 요청 결과 — 왼쪽에 무엇으로 읽었는지, 가운데에 표·차트 */
+  function planWorkspaceHtml(p, plan, label) {
+    var m = plan.meta || {};
+    var sheets = plan.sheets || [];
+    return '<div class="workspace">' +
+      '<aside class="ws-side"><div class="side-card">' +
+      '<div class="side-head"><span class="step-dot">1</span><div><h2>이렇게 만들었어요</h2><p>필요하면 한 줄 더 적어 주세요.</p></div></div>' +
+      '<dl class="req-list">' +
+      '<div><dt>행 기준</dt><dd>' + h(m.rowField || '—') + '</dd></div>' +
+      '<div><dt>열 기준</dt><dd>' + h(m.colField || '없음(행만)') + '</dd></div>' +
+      '<div><dt>값</dt><dd>' + h((m.values || []).map(function (v) { return v.caption || v.field; }).join(' · ')) + '</dd></div>' +
+      '<div><dt>원본</dt><dd>' + h(m.isExample ? '예시 값 ' + C.fmtNum(m.rows || 0) + '행' : (m.source || '') + ' ' + C.fmtNum(m.rows || 0) + '행') + '</dd></div>' +
+      '<div><dt>시트</dt><dd>' + h(sheets.map(function (s) { return s.name; }).join(' · ')) + '</dd></div>' +
+      '</dl>' +
+      '<div class="plan-badges"><span class="pill ok">피벗 테이블</span><span class="pill">차트 ' + (plan.charts || []).length + '개</span><span class="pill">수식 ' + (plan.formulas || []).length + '개</span></div>' +
+      (m.isExample ? '<p class="side-hint">표시된 숫자는 기능을 보여 드리기 위한 <b>예시 값</b>입니다. [원본 데이터] 시트의 값을 실제 값으로 바꾸면 피벗·차트·KPI 가 함께 바뀝니다.</p>' : '') +
+      '<button class="btn ghost block" data-act="prompt-reset">요청 다시 쓰기</button>' +
+      '</div></aside>' +
+      '<section class="ws-main">' +
+      '<div class="center-head"><div class="center-title"><span class="step-dot">2</span><h1>' + h(p.title) + '</h1></div>' +
+      '<div class="center-actions"><button class="btn ghost small" data-act="go" data-v="docs">크게 보기</button></div></div>' +
+      '<div class="req-preview">' + xlsxPreview(sheets) + '</div>' +
+      '<div class="preview-foot"><span class="muted small">엑셀에서 열면 피벗이 원본 기준으로 자동 새로 고침됩니다.</span>' +
+      '<button class="btn ghost small" data-act="go" data-v="docs">전체 보기 →</button></div>' +
+      '</section>' +
+      '<aside class="ws-side right"><div class="side-card">' +
+      '<div class="side-head"><span class="step-dot">3</span><div><h2>받을 파일</h2><p>프롬프트 한 줄로 만든 엑셀입니다.</p></div></div>' +
+      '<div class="out-list"><button class="out-item" data-act="download" data-v="xlsx"><span>📊</span><div><b>Excel</b><em>피벗 · 대시보드 · 5시트</em></div><i>↓</i></button></div>' +
+      '<div class="mini-doc"><span class="mini-label">들어 있는 수식</span>' +
+      (plan.formulas || []).slice(0, 4).map(function (f) {
+        return '<code>' + h(f.cell.split('!').pop()) + ' =' + h(C.truncate(f.formula, 46)) + '</code>';
+      }).join('') +
+      '<p class="muted small">수식을 몰라도 됩니다. 칸만 채우면 다시 계산됩니다.</p></div>' +
       '</div></aside>' +
       '</div>';
   }
@@ -549,15 +591,20 @@
     if (state.mode !== 'prompt' && !hasData()) return '<div class="page">' + emptyCard('아직 만들 문서가 없어요', '데이터를 넣고 점검을 실행하면 Excel·Word·PPT·메일 초안이 만들어집니다.', '<button class="btn primary" data-act="go" data-v="home">데이터 넣으러 가기</button>') + '</div>';
     var models = buildModels();
     var tab = state.docTab || 'docx';
-    var tabs = [
+    var allTabs = [
       { id: 'docx', label: 'Word 보고서', ico: '📝' },
       { id: 'pptx', label: 'PPT 보고', ico: '📈' },
       { id: 'xlsx', label: 'Excel 표', ico: '📊' },
       { id: 'mail', label: '메일 초안', ico: '✉️' }
     ];
+    var tabs = state.mode === 'prompt'
+      ? allTabs.filter(function (t) { return (state.prompt.docs || []).indexOf(t.id) >= 0; })
+      : allTabs;
     return '<div class="page">' +
       '<div class="page-head"><h1>문서·메일 받기</h1><p>' + (state.mode === 'prompt'
-        ? '요청만으로 만든 문서입니다. 수치는 비워 두었고, 채우면 엑셀에서 자동 계산됩니다.'
+        ? (state.prompt.excelPlan
+          ? '프롬프트 한 줄로 만든 엑셀입니다. 피벗 테이블 · 네이티브 차트 · 조건부 서식 · 드롭다운이 들어 있고, 수식은 이미 채워져 있습니다.'
+          : '요청만으로 만든 문서입니다. 수치는 비워 두었고, 채우면 엑셀에서 자동 계산됩니다.')
         : '점검 결과를 대기업 보고 형식으로 정리했습니다. 미리보기에서 제목·요약을 고치면 파일에 반영됩니다.') + '</p></div>' +
       '<div class="doc-tabs">' + tabs.map(function (t) {
         return '<button class="doc-tab ' + (tab === t.id ? 'active' : '') + '" data-act="doc-tab" data-v="' + t.id + '"><span>' + t.ico + '</span>' + t.label + '</button>';
@@ -567,7 +614,7 @@
       (tab === 'pptx' ? '<button class="btn ghost" data-act="design-toggle">디자인 바꾸기</button>' : '') +
       (state.settings.aiKey ? '<button class="btn ghost" data-act="ai-polish">문장 다듬기 (AI)</button>' : '') +
       (tab === 'mail' ? '<button class="btn ghost" data-act="mail-copy">본문 복사</button><button class="btn ghost" data-act="gmail">Gmail 작성 창</button><button class="btn ghost" data-act="mailto">메일 앱</button><button class="btn ghost" data-act="connector-open" data-v="gmail">연결해서 바로 보내기</button>' : '') +
-      '<span class="muted small">' + (tab === 'docx' ? '제목과 요약은 미리보기에서 직접 고칠 수 있어요' : tab === 'pptx' ? '네이티브 표 · 16:9 · 디자인 ' + ATC.design.current(state).name : tab === 'xlsx' ? '수식 · 서식 · 자동 필터 · 틀 고정 포함' : '받는 사람은 고급 설정에서 바꿀 수 있어요') + '</span>' +
+      '<span class="muted small">' + (tab === 'docx' ? '제목과 요약은 미리보기에서 직접 고칠 수 있어요' : tab === 'pptx' ? '네이티브 표 · 16:9 · 디자인 ' + ATC.design.current(state).name : tab === 'xlsx' ? (state.prompt && state.prompt.excelPlan ? '피벗 · 차트 ' + state.prompt.excelPlan.charts.length + '개 · 조건부 서식 · 드롭다운 포함' : '수식 · 서식 · 자동 필터 · 틀 고정 포함') : '받는 사람은 고급 설정에서 바꿀 수 있어요') + '</span>' +
       '</div>' +
       (tab === 'pptx' ? pptPickerHtml() : '') +
       '<div class="doc-preview">' + (tab === 'docx' ? docPreview(models.doc) : tab === 'pptx' ? pptPreview(models.ppt) : tab === 'xlsx' ? xlsxPreview(models.excel) : mailPreview(models.mail)) + '</div>' +
@@ -923,13 +970,124 @@
       }).join('') + '</div>';
   }
 
+  /* 피벗 표 미리보기 — 엑셀과 같은 색으로 그린다 */
+  function gridPreview(b) {
+    var rows = b.rows || [];
+    if (!rows.length) return '';
+    var types = b.types || [];
+    var hRows = b.headerRows === undefined ? 1 : b.headerRows;
+    var totalRow = !!b.totalRow;
+    function fmt(v, type) {
+      if (v === null || v === undefined || v === '') return '';
+      if (typeof v === 'number') {
+        return type === 'pct' ? (v * 100).toFixed(1) + '%' : (type === 'decimal' ? C.fmtNum(v, 1) : C.fmtNum(v));
+      }
+      return String(v);
+    }
+    return '<div class="table-wrap"><table class="sheet-table grid-table"><thead>' +
+      rows.slice(0, hRows).map(function (row) {
+        return '<tr>' + row.map(function (v, ci) {
+          var type = types[ci] || 'text';
+          return '<th class="' + (type === 'text' ? '' : 'num') + '">' + h(fmt(v, type)) + '</th>';
+        }).join('') + '</tr>';
+      }).join('') + '</thead><tbody>' +
+      rows.slice(hRows).map(function (row, ri) {
+        var isTotal = totalRow && ri === rows.length - hRows - 1;
+        return '<tr class="' + (isTotal ? 'grid-total' : '') + '">' + row.map(function (v, ci) {
+          var type = types[ci] || 'text';
+          return '<td class="' + (type === 'text' ? '' : 'num') + '">' + h(fmt(v, type)) + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  /* 차트 미리보기 — 내려받는 파일과 같은 셀 범위를 그대로 막대로/선으로 그린다 */
+  function miniChart(spec) {
+    var cats = spec.cats || [];
+    var se = (spec.series || [])[0] || { values: [] };
+    var vals = se.values || [];
+    if (!cats.length || !vals.length) return '';
+    var W = 320, H = 150, pad = 22;
+    var max = Math.max.apply(null, vals.concat([1]));
+    var body = '';
+    if (spec.type === 'pie' || spec.type === 'doughnut') {
+      var total = vals.reduce(function (a, b) { return a + (Number(b) || 0); }, 0) || 1;
+      var start = -Math.PI / 2, cx = 90, cy = 75, r = 58;
+      var colors = ['#2F5BD7', '#2FA36B', '#E4A24A', '#9A7BEA', '#58B6C8', '#D9615B'];
+      body = vals.map(function (v, i) {
+        var ang = (Number(v) || 0) / total * Math.PI * 2;
+        var x1 = cx + r * Math.cos(start), y1 = cy + r * Math.sin(start);
+        var x2 = cx + r * Math.cos(start + ang), y2 = cy + r * Math.sin(start + ang);
+        var large = ang > Math.PI ? 1 : 0;
+        var d = 'M' + cx + ' ' + cy + ' L' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' A' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x2.toFixed(1) + ' ' + y2.toFixed(1) + ' Z';
+        start += ang;
+        return '<path d="' + d + '" fill="' + colors[i % colors.length] + '" stroke="#0F151C" stroke-width="1"/>';
+      }).join('') +
+        (spec.type === 'doughnut' ? '<circle cx="' + cx + '" cy="' + cy + '" r="30" fill="var(--card,#131A23)"/>' : '');
+    } else if (spec.type === 'line') {
+      var step = (W - pad * 2) / Math.max(1, vals.length - 1);
+      var pts = vals.map(function (v, i) {
+        return (pad + i * step).toFixed(1) + ',' + (H - pad - (Number(v) || 0) / max * (H - pad * 2)).toFixed(1);
+      });
+      body = '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + (se.color ? '#' + se.color : '#2FA36B') + '" stroke-width="2.5"/>' +
+        vals.map(function (v, i) {
+          var cx2 = pad + i * step, cy2 = H - pad - (Number(v) || 0) / max * (H - pad * 2);
+          return '<circle cx="' + cx2.toFixed(1) + '" cy="' + cy2.toFixed(1) + '" r="3" fill="' + (se.color ? '#' + se.color : '#2FA36B') + '"/>';
+        }).join('');
+    } else {
+      var n = vals.length;
+      var bw = (W - pad * 2) / n * 0.6;
+      body = vals.map(function (v, i) {
+        var x = pad + (W - pad * 2) / n * (i + 0.2);
+        var bh = (Number(v) || 0) / max * (H - pad * 2);
+        return '<rect x="' + x.toFixed(1) + '" y="' + (H - pad - bh).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) +
+          '" rx="2" fill="' + (se.color ? '#' + se.color : '#2F5BD7') + '" opacity="0.92"/>';
+      }).join('');
+    }
+    var labels = spec.type === 'pie' || spec.type === 'doughnut' ? '' :
+      cats.map(function (c, i) {
+        var step2 = (W - pad * 2) / Math.max(1, cats.length);
+        return '<text x="' + (pad + step2 * (i + 0.5)).toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle" font-size="9" fill="#8A94A6">' + h(C.truncate(String(c), 6)) + '</text>';
+      }).join('');
+    var legend = (spec.type === 'pie' || spec.type === 'doughnut')
+      ? '<g>' + cats.slice(0, 6).map(function (c, i) {
+        return '<rect x="190" y="' + (24 + i * 18) + '" width="9" height="9" rx="2" fill="' + ['#2F5BD7', '#2FA36B', '#E4A24A', '#9A7BEA', '#58B6C8', '#D9615B'][i % 6] + '"/>' +
+          '<text x="205" y="' + (32 + i * 18) + '" font-size="9" fill="#B4BECD">' + h(C.truncate(String(c), 8)) + '</text>';
+      }).join('') + '</g>' : '';
+    return '<figure class="mini-chart"><figcaption>' + h(spec.title || '') + '</figcaption>' +
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + h(spec.title || '차트') + '">' +
+      '<line x1="' + pad + '" y1="' + (H - pad) + '" x2="' + (W - 4) + '" y2="' + (H - pad) + '" stroke="#2A3340" stroke-width="1"/>' +
+      body + labels + legend + '</svg></figure>';
+  }
+
+  function planExtrasHtml() {
+    var plan = state.prompt && state.prompt.excelPlan;
+    if (!plan) return '';
+    var sheetIdx = state.sheetTab || 0;
+    var charts = (plan.charts || []).filter(function (c) { return (c.sheetIndex || 0) === sheetIdx; });
+    var m = plan.meta || {};
+    return '<div class="pivot-report">' +
+      '<div class="pivot-chips">' +
+      '<span class="pill ok">피벗 테이블</span>' +
+      '<span class="pill">' + h(m.rowField || '') + ' × ' + h(m.colField || '—') + '</span>' +
+      '<span class="pill">' + ((m.values || []).map(function (v) { return h(v.field); }).join(' · ') || '') + '</span>' +
+      '<span class="pill ' + (m.isExample ? 'warn' : '') + '">' + h(m.isExample ? '예시 값' : (m.source || '첨부 데이터')) + ' · ' + C.fmtNum(m.rows || 0) + '행</span>' +
+      '</div>' +
+      '<div class="mini-charts">' + charts.map(miniChart).join('') + '</div>' +
+      '<div class="formula-list"><b>자동으로 들어간 수식 ' + (plan.formulas || []).length + '개</b><ul>' +
+      (plan.formulas || []).map(function (f) {
+        return '<li><code>' + h(f.cell) + '</code> <span class="fml">=' + h(f.formula) + '</span><em>' + h(f.desc) + '</em></li>';
+      }).join('') + '</ul></div>' +
+      '</div>';
+  }
+
   function xlsxPreview(sheets) {
     if (!sheets) return '';
+    var active = Math.min(state.sheetTab || 0, Math.max(0, sheets.length - 1));
     return '<div class="sheet-tabs">' + sheets.map(function (s, i) {
-      return '<button class="sheet-tab ' + (i === 0 ? 'active' : '') + '" data-act="sheet-tab" data-v="' + i + '">' + h(s.previewName || s.name) + '</button>';
+      return '<button class="sheet-tab ' + (i === active ? 'active' : '') + '" data-act="sheet-tab" data-v="' + i + '">' + h(s.previewName || s.name) + '</button>';
     }).join('') + '</div>' +
       sheets.map(function (s, i) {
-        return '<div class="sheet ' + (i === 0 ? 'active' : '') + '" data-sheet="' + i + '">' +
+        return '<div class="sheet ' + (i === active ? 'active' : '') + '" data-sheet="' + i + '">' +
           s.blocks.map(function (b) {
             if (b.t === 'title') return '<h3 class="x-title">' + h(b.text) + '</h3>';
             if (b.t === 'sub') return '<p class="x-sub">' + h(b.text) + '</p>';
@@ -939,6 +1097,7 @@
             if (b.t === 'kpi') return '<div class="x-kpi">' + (b.items || []).map(function (it) {
               return '<div><span>' + h(it.label) + '</span><b>' + h(it.value) + '</b></div>';
             }).join('') + '</div>';
+            if (b.t === 'grid') return gridPreview(b);
             if (b.t === 'table') {
               var colsDef = b.cols || [];
               var totalW = colsDef.reduce(function (a, c) { return a + (c.width || 12); }, 0) || 1;
@@ -964,6 +1123,7 @@
             return '';
           }).join('') + '</div>';
       }).join('') +
+      (state.prompt && state.prompt.excelPlan ? planExtrasHtml(sheets) : '') +
       (state.prompt && state.prompt.rule ? '<div class="formula-list"><b>들어 있는 실제 수식</b><ul>' +
         '<li><code>D6</code> =' + h(O.judgmentFormula(state.prompt.rule, 'C').replace(/\{r\}/g, '6')) + '</li>' +
         '<li><code>합격 인원</code> =COUNTIF(D6:D17,"' + h(state.prompt.rule.passLabel) + '")</li>' +
@@ -1045,7 +1205,7 @@
     if (!t) { toast('만들고 싶은 문서를 한 줄로 적어 주세요.', 'warn'); return; }
     state.promptText = t;
     state.mode = 'prompt';
-    state.prompt = P.parse(t, state.profile);
+    state.prompt = P.parse(t, state.profile, state.tables);
     if (state.prompt.rule && state.tables && state.tables.length) {
       var rows = P.ruleRowsFromTables(state.tables, state.prompt.rule);
       if (rows.length) { state.prompt.ruleRows = rows; state.prompt.ruleSource = '첨부 파일'; }
@@ -1054,7 +1214,8 @@
     }
     state.promptMail = P.mailFor(state.prompt, state.profile);
     state.docEdits = {};
-    state.docTab = state.prompt.rule ? 'xlsx' : (state.prompt.docs.indexOf('pptx') >= 0 ? 'pptx' : (state.prompt.docs.indexOf('docx') >= 0 ? 'docx' : 'xlsx'));
+    state.sheetTab = 0;
+    state.docTab = (state.prompt.rule || state.prompt.excelPlan) ? 'xlsx' : (state.prompt.docs.indexOf('pptx') >= 0 ? 'pptx' : (state.prompt.docs.indexOf('docx') >= 0 ? 'docx' : 'xlsx'));
     log('ok', '요청 분석: ' + state.prompt.title + ' · ' + state.prompt.docs.length + '종 문서');
     toast('요청을 이해했어요. 문서 ' + state.prompt.docs.length + '종을 만들었습니다.', 'ok');
     state.view = 'home';
@@ -1371,6 +1532,13 @@
     'sheet-tab': function (el) {
       document.querySelectorAll('.sheet-tab').forEach(function (b) { b.classList.toggle('active', b === el); });
       document.querySelectorAll('.sheet').forEach(function (s) { s.classList.toggle('active', s.getAttribute('data-sheet') === el.getAttribute('data-v')); });
+      state.sheetTab = Number(el.getAttribute('data-v')) || 0;
+      var charts = document.querySelectorAll('.mini-charts');
+      if (charts.length && state.prompt && state.prompt.excelPlan) {
+        var plan = state.prompt.excelPlan;
+        var list = (plan.charts || []).filter(function (c) { return (c.sheetIndex || 0) === state.sheetTab; });
+        charts.forEach(function (wrap) { wrap.innerHTML = list.map(miniChart).join(''); });
+      }
     },
     'mail-copy': function () { var m = state.mode === 'prompt' ? state.promptMail : O.mail(state); copyText(m.body, '메일 본문을 복사했어요.'); },
     'gmail': function () {
@@ -1389,8 +1557,9 @@
     'prompt-run': function () { const el = document.getElementById('promptInput'); runPrompt(el ? el.value : state.promptText); },
     'ex-prompt': function (el) {
       const input = document.getElementById('promptInput');
-      if (input) { input.value = el.getAttribute('data-v'); input.focus(); }
-      state.promptText = el.getAttribute('data-v');
+      var v = el.getAttribute('data-v');
+      if (input) { input.value = v; input.focus(); input.setSelectionRange(v.length, v.length); }
+      state.promptText = v;
     },
     'prompt-reset': function () { state.mode = 'data'; state.prompt = null; state.promptMail = null; render(); },
     'xlsx-tip': function () { xlsxTip(); },

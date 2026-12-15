@@ -392,7 +392,7 @@
     return v >= th ? rule.passLabel : rule.failLabel;
   }
 
-  function parse(text, profile) {
+  function parse(text, profile, tables) {
     var raw = norm(text);
     var kind = detectKind(raw);
     var docs = detectDocs(raw);
@@ -422,6 +422,20 @@
       parsed.ruleRows = fromText;
       parsed.ruleSource = fromText.length ? '본문 명단' : '입력 양식';
       if (parsed.docs.indexOf('xlsx') < 0) parsed.docs.push('xlsx');
+    }
+    /* 피벗 · 차트 · 대시보드 요청이면 엑셀 설계도를 함께 만든다 (규칙 판정과는 별개) */
+    parsed.excelPlan = null;
+    if (ATC.excelAI && !parsed.rule && ATC.excelAI.detect(raw)) {
+      try {
+        parsed.excelPlan = ATC.excelAI.plan({ text: raw, tables: tables || null, profile: profile || {}, today: new Date() });
+        var pm = parsed.excelPlan.meta;
+        parsed.topic = pm.rowField + (pm.colField ? ' · ' + pm.colField : '') + ' 분석';
+        parsed.title = parsed.topic + ' 피벗 대시보드';
+        parsed.kindLabel = '피벗 · 대시보드';
+        parsed.docs = ['xlsx'];
+      } catch (e) {
+        parsed.excelPlan = null;
+      }
     }
     parsed.schedule = buildSchedule(parsed, startDate);
     parsed.kpis = kpisFor(kind, parsed.topic);

@@ -428,7 +428,16 @@
 
   function build(state, kind) {
     var prompt = state.mode === 'prompt';
-    if (kind === 'xlsx') return { bytes: prompt ? ATC.xlsx.build({ title: state.prompt.title, sheets: promptExcelSheets(state) }) : xlsx(state), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx', label: 'Excel' };
+    if (kind === 'xlsx') {
+      var promptXlsx;
+      if (prompt && state.prompt.excelPlan) {
+        var plan = state.prompt.excelPlan;
+        promptXlsx = ATC.xlsx.build({ title: plan.title, sheets: plan.sheets, charts: plan.charts, pivots: plan.pivots });
+      } else if (prompt) {
+        promptXlsx = ATC.xlsx.build({ title: state.prompt.title, sheets: promptExcelSheets(state) });
+      }
+      return { bytes: prompt ? promptXlsx : xlsx(state), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx', label: 'Excel' };
+    }
     if (kind === 'docx') return { bytes: prompt ? ATC.docx.build(promptDocModel(state)) : docx(state), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx', label: 'Word' };
     if (kind === 'pptx') return { bytes: prompt ? ATC.pptx.build(promptPptModel(state), pptDesignOf(state)) : pptx(state), mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx', label: 'PowerPoint' };
     return null;
@@ -521,9 +530,25 @@
     var passLabel = r.kind === 'grades' ? r.bands[0].label + ' 등급' : r.passLabel;
     var failLabel = r.kind === 'grades' ? (r.failLabel + ' 이하') : r.failLabel;
 
+    var judgeFirst = 5;                       /* 표 헤더 4행 → 데이터 5행부터 */
+    var judgeLast = judgeFirst + n - 1;
     var sheet1 = {
       name: '판정표',
       previewName: '판정표',
+      freeze: 4,
+      /* 판정·점수 열에 실제 조건부 서식과 드롭다운을 건다 */
+      conditionalFormats: [
+        { sqref: 'D' + judgeFirst + ':D' + judgeLast, rules: [
+          { type: 'cellIs', operator: 'equal', formulas: ['"' + (r.kind === 'grades' ? r.bands[0].label : r.passLabel) + '"'], dxfId: 0 },
+          { type: 'cellIs', operator: 'equal', formulas: ['"' + r.failLabel + '"'], dxfId: 1 }
+        ] },
+        { sqref: 'C' + judgeFirst + ':C' + judgeLast, rules: [{ type: 'dataBar', color: 'FF638EC6' }] }
+      ],
+      dataValidations: [
+        { type: 'list', sqref: 'D' + judgeFirst + ':D' + judgeLast,
+          options: r.kind === 'grades' ? r.bands.map(function (b) { return b.label; }).concat([r.failLabel]) : [r.passLabel, r.failLabel],
+          promptTitle: '판정', prompt: '보통은 수식이 자동으로 채웁니다. 직접 골라도 색이 함께 바뀝니다.' }
+      ],
       blocks: [
         { t: 'title', text: p.title },
         { t: 'sub', text: '기준: ' + (r.sample || '') + ' · 점수를 바꾸면 판정이 자동으로 바뀝니다 · 단위: ' + (r.percent ? '%' : '점') },
@@ -583,6 +608,7 @@
   }
 
   function promptExcelSheets(state) {
+    if (state.prompt && state.prompt.excelPlan) return state.prompt.excelPlan.sheets;
     if (state.prompt && state.prompt.rule) return ruleExcelSheets(state);
     var b = promptBase(state), p = b.p;
     var rows = [];
