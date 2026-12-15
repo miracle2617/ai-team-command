@@ -1,0 +1,1347 @@
+/* ==========================================================================
+   AI TEAM COMMAND · app.js
+   12 AI 에이전트 전사 운영 점검 — 화면
+   · 처음 온 사람도 3단계(데이터 → 점검 → 결정/문서)로 끝낼 수 있게 구성
+   · 고급 기능(커넥터·API 키·자동 실행)은 '고급 설정' 탭에 모아 둔다
+   ========================================================================== */
+(function (global) {
+  'use strict';
+  var ATC = global.ATC;
+  var C = ATC.core;
+  var A = ATC.agents;
+  var D = ATC.dataset;
+  var O = ATC.office;
+  var P = ATC.promptdoc;
+
+  var LS_KEY = 'atc.state.v1';
+  var h = C.escHtml;
+
+  var DEFAULT_PROFILE = {
+    company: '한울상사',
+    department: '경영지원',
+    author: '박영준',
+    name: '박영준',
+    mailTo: '',
+    mailCc: '',
+    signature: '',
+    slaMinutes: 30,
+    salesLead: '영업팀장',
+    financeLead: '재무팀장',
+    supportLead: '고객지원팀장',
+    opsLead: '운영팀장',
+    tone: '정중'
+  };
+
+  var state = {
+    mode: 'data',
+    view: 'home',
+    tables: [],
+    dataLabel: '',
+    metrics: null,
+    deptReports: null,
+    gaps: [],
+    proposals: [],
+    brief: null,
+    agents: [],
+    profile: Object.assign({}, DEFAULT_PROFILE),
+    tasks: [],
+    log: [],
+    prompt: null,
+    promptMail: null,
+    promptText: '',
+    connectors: {},
+    settings: { theme: 'dark', aiBase: 'https://api.openai.com/v1', aiModel: 'gpt-4o-mini', aiKey: '', autoTime: '08:30' },
+    docEdits: {},
+    running: false
+  };
+
+  /* ------------------------------------------------------------ 저장/복원 */
+  function save() {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({
+        profile: state.profile,
+        settings: state.settings,
+        connectors: state.connectors,
+        theme: document.documentElement.getAttribute('data-theme')
+      }));
+    } catch (e) { /* 저장 공간이 없어도 화면은 계속 동작한다 */ }
+  }
+  function load() {
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      if (!raw) return;
+      var saved = JSON.parse(raw);
+      if (saved.profile) state.profile = Object.assign({}, DEFAULT_PROFILE, saved.profile);
+      if (saved.settings) state.settings = Object.assign(state.settings, saved.settings);
+      if (saved.connectors) state.connectors = saved.connectors;
+      if (saved.theme) document.documentElement.setAttribute('data-theme', saved.theme);
+    } catch (e) { /* 무시 */ }
+  }
+
+  /* --------------------------------------------------------------- 공통 UI */
+  function toast(text, kind) {
+    var root = document.getElementById('toast');
+    var el = document.createElement('div');
+    el.className = 'toast ' + (kind || '');
+    el.innerHTML = '<span>' + h(text) + '</span>';
+    root.appendChild(el);
+    setTimeout(function () { el.classList.add('in'); }, 10);
+    setTimeout(function () {
+      el.classList.remove('in');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 300);
+    }, 3200);
+  }
+
+  function log(kind, text) {
+    state.log.unshift({ time: C.fmtTime(new Date()), kind: kind, text: text });
+    if (state.log.length > 60) state.log.length = 60;
+  }
+
+  function badge(sev) {
+    var map = { high: ['높음', 'badge danger'], mid: ['주의', 'badge warn'], low: ['낮음', 'badge ok'] };
+    var m = map[sev] || ['—', 'badge'];
+    return '<span class="' + m[1] + '">' + m[0] + '</span>';
+  }
+
+  function pctText(v, d) {
+    return (v === null || v === undefined || isNaN(v)) ? '—' : (v * 100).toFixed(d === undefined ? 1 : d) + '%';
+  }
+
+  function deltaHtml(v) {
+    if (v === null || v === undefined || isNaN(v)) return '<span class="delta flat">비교 없음</span>';
+    var cls = v > 0 ? 'up' : v < 0 ? 'down' : 'flat';
+    return '<span class="delta ' + cls + '">' + (v > 0 ? '▲' : v < 0 ? '▼' : '—') + ' ' + Math.abs(v * 100).toFixed(1) + '%</span>';
+  }
+
+  function emptyCard(title, desc, actions) {
+    return '<div class="empty"><div class="empty-ico">🤖</div><h3>' + h(title) + '</h3><p>' + h(desc) + '</p>' +
+      '<div class="empty-actions">' + actions + '</div></div>';
+  }
+
+  function hasData() { return !!(state.metrics && state.metrics.meta); }
+
+  /* --------------------------------------------------------------- 껍데기 */
+  function render() {
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.classList.toggle('active', t.getAttribute('data-view') === state.view);
+    });
+    var chip = document.getElementById('dataChip');
+    if (state.mode === 'prompt') {
+      chip.className = 'chip ok';
+      chip.innerHTML = '<b>문서 작성 모드</b><span class="chip-detail"> · 요청 기반</span>';
+    } else if (hasData()) {
+      chip.className = 'chip ok';
+      chip.innerHTML = '<b>' + h(state.dataLabel || '데이터') + '</b><span class="chip-detail"> · ' + A.dateLabel(state.metrics.meta.asOf) + ' · ' + state.metrics.meta.tables + '표 ' + C.fmtNum(state.metrics.meta.rows) + '행</span>';
+    } else {
+      chip.className = 'chip';
+      chip.innerHTML = '아직 데이터가 없어요';
+    }
+    var main = document.getElementById('main');
+    var views = {
+      home: viewHome, dept: viewDept, gaps: viewGaps, decide: viewDecide, docs: viewDocs, advanced: viewAdvanced
+    };
+    main.innerHTML = (views[state.view] || viewHome)();
+    fitPpt();
+    main.scrollTop = 0;
+    window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+    save();
+  }
+
+  function fitPpt() {
+    document.querySelectorAll('.ppt-frame').forEach(function (f) {
+      var s = f.clientWidth / 1280;
+      var c = f.querySelector('.ppt-canvas');
+      if (c) c.style.transform = 'scale(' + s + ')';
+      f.style.height = Math.round(f.clientWidth * 0.5625) + 'px';
+    });
+  }
+  window.addEventListener('resize', fitPpt);
+
+  /* ------------------------------------------------------------ 3단계 표시 */
+  function stepsHtml() {
+    var s1 = state.mode === 'prompt' ? !!state.prompt : hasData();
+    var s2 = state.mode === 'prompt' ? !!state.prompt : hasData();
+    var s3 = state.tasks.length > 0 || state.log.some(function (l) { return /다운로드|메일/.test(l.text); });
+    return '<ol class="steps">' +
+      '<li class="' + (s1 ? 'done' : '') + '"><span class="num">1</span><div><b>데이터 넣기</b><em>예시·파일·글로 요청</em></div></li>' +
+      '<li class="' + (s2 ? 'done' : '') + '"><span class="num">2</span><div><b>12 AI 점검 실행</b><em>부서 보고 · 숫자 대조</em></div></li>' +
+      '<li class="' + (s3 ? 'done' : '') + '"><span class="num">3</span><div><b>결정하고 문서 받기</b><em>A/B 선택 · Word·Excel·PPT</em></div></li>' +
+      '</ol>';
+  }
+
+  /* --------------------------------------------------------------- 홈 화면 */
+  function viewHome() {
+    if (state.mode === 'prompt' && state.prompt) return promptWorkspaceHtml();
+    return '<div class="workspace">' +
+      '<aside class="ws-side">' + inputPanelHtml() + '</aside>' +
+      '<section class="ws-main">' + (hasData() ? centerHtml() : centerEmptyHtml()) + '</section>' +
+      '<aside class="ws-side right">' + outputPanelHtml() + '</aside>' +
+      '</div>';
+  }
+
+  function inputPanelHtml() {
+    if (hasData()) {
+      return '<div class="side-card">' +
+        '<div class="side-head"><span class="step-dot">1</span><div><h2>데이터</h2><p>' + h(state.dataLabel) + ' · ' + A.dateLabel(state.metrics.meta.asOf) + '</p></div></div>' +
+        '<button class="btn ghost block" data-act="sample">예시 데이터로 다시 점검</button>' +
+        '<label class="drop small" id="drop">' +
+        '<input type="file" id="fileInput" multiple accept=".xlsx,.xlsm,.csv,.tsv,.json,.md,.txt">' +
+        '<span class="drop-ico">📄</span><b>다른 파일 올리기</b><em>.xlsx · .csv · .tsv · .json</em>' +
+        '</label>' +
+        '<div class="or"><span>또는 글로 요청</span></div>' +
+        '<textarea id="promptInput" class="prompt-input" rows="2" placeholder="예) 수학점수 80점 이상은 합격 80점 미만은 불합격을 엑셀파일로 만들어줘">' + h(state.promptText || '') + '</textarea>' +
+        '<div class="chips">' +
+        '<button class="chip-btn" data-act="ex-prompt" data-v="수학점수 80점 이상은 합격 80점 미만은 불합격을 엑셀파일로 만들어줘">합격 판정표</button>' +
+        '<button class="chip-btn" data-act="ex-prompt" data-v="신규 프로젝트 착수 보고서 PPT와 워드, 일정 엑셀 만들어줘">착수 보고서</button>' +
+        '</div>' +
+        '<button class="btn ghost block" data-act="prompt-run">글로 문서 만들기 →</button>' +
+        '</div>' +
+        '<div class="side-help"><button class="link" data-act="go" data-v="advanced">고급 설정 (외부 연결 · AI 키)</button></div>';
+    }
+    return '<div class="side-card">' +
+      '<div class="side-head"><span class="step-dot">1</span><div><h2>무엇을 할까요?</h2><p>셋 중 하나만 하면 됩니다.</p></div></div>' +
+      '<button class="btn primary block big" data-act="sample">예시 데이터로 점검하기</button>' +
+      '<p class="side-hint">가상 회사 2주 데이터로 전체 흐름을 바로 볼 수 있어요.</p>' +
+      '<div class="or"><span>또는</span></div>' +
+      '<label class="drop small" id="drop">' +
+      '<input type="file" id="fileInput" multiple accept=".xlsx,.xlsm,.csv,.tsv,.json,.md,.txt">' +
+      '<span class="drop-ico">📄</span><b>우리 회사 파일 올리기</b><em>.xlsx · .csv · .tsv · .json · .md · .txt</em>' +
+      '</label>' +
+      '<button class="link block" data-act="xlsx-tip">어떤 열이 필요한지 보기</button>' +
+      '<div class="or"><span>또는 글로 요청</span></div>' +
+      '<textarea id="promptInput" class="prompt-input" rows="3" placeholder="예) 수학점수 80점 이상은 합격 80점 미만은 불합격을 엑셀파일로 만들어줘">' + h(state.promptText || '') + '</textarea>' +
+      '<div class="chips">' +
+      '<button class="chip-btn" data-act="ex-prompt" data-v="수학점수 80점 이상은 합격 80점 미만은 불합격을 엑셀파일로 만들어줘">합격 판정표</button>' +
+      '<button class="chip-btn" data-act="ex-prompt" data-v="신규 프로젝트 착수 보고서 PPT와 워드, 일정 엑셀 만들어줘">착수 보고서</button>' +
+      '<button class="chip-btn" data-act="ex-prompt" data-v="고객 불만 감소 대책 회의록이랑 메일 초안 써줘">불만 대책</button>' +
+      '</div>' +
+      '<button class="btn ghost block" data-act="prompt-run">글로 문서 만들기 →</button>' +
+      '</div>' +
+      '<div class="side-help">' +
+      '<p><b>어려우면 예시부터.</b> 예시 데이터를 누르면 점검·결정·문서까지 한 번에 보여 드려요.</p>' +
+      '<button class="link" data-act="go" data-v="advanced">고급 설정 (외부 연결 · AI 키)</button>' +
+      '</div>';
+  }
+
+  function centerEmptyHtml() {
+    return '<div class="center-empty">' +
+      '<div class="hero-line"><span class="step-dot">2</span><h1>12 AI가 오늘의 회사를 점검합니다</h1></div>' +
+      '<p class="hero-desc">부서 팀장 4명이 보고를 쓰고, 감사관 3명이 부서끼리 숫자를 맞대어 차이를 찾습니다. 대표님은 고르기만 하면 됩니다.</p>' +
+      '<div class="flow-cards">' +
+      '<div class="flow-card"><span>1</span><h3>데이터</h3><p>예시 클릭 또는 엑셀·CSV 업로드</p></div>' +
+      '<div class="flow-card"><span>2</span><h3>점검</h3><p>부서 보고 · 숫자 대조 · A/B 안</p></div>' +
+      '<div class="flow-card"><span>3</span><h3>문서</h3><p>Word · Excel · PPT · 메일</p></div>' +
+      '</div>' +
+      '<div class="hero-note">왼쪽에서 <b>예시 데이터로 점검하기</b>를 눌러 보세요. 3초면 끝납니다.</div>' +
+      '</div>';
+  }
+
+  function centerHtml() {
+    var b = state.brief;
+    return '<div class="center-head">' +
+      '<div class="center-title"><span class="step-dot">2</span><h1>오늘의 1장 브리핑</h1>' +
+      '<span class="muted">' + h(A.dateLabel(state.metrics.meta.asOf)) + ' · ' + h(state.dataLabel) + '</span></div>' +
+      '<div class="center-actions"><button class="btn ghost small" data-act="run-again">다시 점검</button><button class="btn ghost small" data-act="reset">데이터 바꾸기</button></div>' +
+      '</div>' +
+      '<div class="verdict ' + (b.verdict === '주의' ? 'warn' : 'ok') + '">' +
+      '<div class="verdict-left"><span class="verdict-badge">12 AI 종합 판정</span><strong>' + h(b.verdict) + '</strong></div>' +
+      '<p>' + h(b.verdictLine) + '</p>' +
+      '</div>' +
+      kpiStripHtml() +
+      '<div class="card brief-card"><div class="card-head"><h2>오늘 끝난 일 · 막힌 일 · 결정할 일</h2>' +
+      '<button class="link" data-act="go" data-v="docs">문서로 받기 →</button></div>' + briefHtml() + '</div>' +
+      deptSummaryHtml() +
+      gapSummaryHtml() +
+      agentLineHtml();
+  }
+
+  function kpiStripHtml() {
+    var b = state.brief;
+    if (!b) return '';
+    return '<div class="kpis">' + b.kpis.map(function (k) {
+      return '<div class="kpi ' + (k.tone === 'warn' ? 'warn' : '') + '">' +
+        '<span class="kpi-label">' + h(k.label) + '</span>' +
+        '<strong class="kpi-value">' + h(k.value) + '<small>' + h(k.unit || '') + '</small></strong>' +
+        '<span class="kpi-note">' + h(k.note || '') + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function briefHtml() {
+    var b = state.brief;
+    if (!b) return '';
+    var cols = [
+      { key: 'done', title: '오늘 끝난 일', cls: 'done', ico: '✓' },
+      { key: 'stuck', title: '막힌 일', cls: 'stuck', ico: '!' },
+      { key: 'needsCall', title: '대표님이 결정할 일', cls: 'call', ico: '?' }
+    ];
+    return '<div class="brief">' + cols.map(function (c) {
+      var items = (b[c.key] || []).slice(0, 4);
+      return '<div class="brief-col ' + c.cls + '">' +
+        '<div class="brief-head"><span class="brief-ico">' + c.ico + '</span><h3>' + c.title + '</h3><span class="brief-count">' + (b[c.key] || []).length + '</span></div>' +
+        (items.length ? '<ul>' + items.map(function (it) {
+          return '<li>' + h(it.text) + (it.impact ? '<span class="impact">' + h(it.impact) + '</span>' : '') + '</li>';
+        }).join('') + '</ul>' : '<p class="muted small">항목이 없습니다.</p>') +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
+  function deptSummaryHtml() {
+    return '<div class="card"><div class="card-head"><h2>부서별 보고</h2><button class="link" data-act="go" data-v="dept">자세히 보기 →</button></div>' +
+      '<div class="dept-mini">' + ['marketing', 'sales', 'support', 'finance'].map(function (d) {
+        var r = state.deptReports[d], meta = D.DEPT_META[d];
+        if (!r) return '';
+        return '<button class="dept-mini-card" data-act="go" data-v="dept">' +
+          '<span class="dept-mini-name"><i style="--c:' + meta.color + '"></i>' + meta.label + '</span>' +
+          '<b>' + h(r.headline) + '</b>' +
+          '<em>' + (r.stuck && r.stuck.length ? r.stuck[0] : '특이 이슈 없음') + '</em>' +
+          '</button>';
+      }).join('') + '</div></div>';
+  }
+
+  function gapSummaryHtml() {
+    var gaps = state.gaps.slice(0, 3);
+    if (!gaps.length) return '';
+    return '<div class="card"><div class="card-head"><h2>숫자 대조 · 결정할 일</h2><button class="link" data-act="go" data-v="decide">해결안 전체 →</button></div>' +
+      '<div class="gap-mini">' + gaps.map(function (g) {
+        return '<div class="gap-row">' +
+          '<div class="gap-title"><span class="gap-num">' + g.num + '</span><b>' + h(g.short) + '</b>' + badge(g.severity) + '</div>' +
+          '<div class="gap-bar"><div class="bar"><i style="width:' + Math.min(100, Math.round((g.gapPct || 0) * 100)) + '%"></i></div>' +
+          '<span>' + (g.money ? A.short(g.money.amount) + ' 영향' : pctText(g.gapPct) + ' 차이') + '</span></div>' +
+          '<button class="btn small" data-act="goto-decision" data-v="' + g.id + '">A/B 보기</button>' +
+          '</div>';
+      }).join('') + '</div></div>';
+  }
+
+  function agentLineHtml() {
+    var ok = state.agents.filter(function (a) { return a.state === 'ok' || a.state === 'ready'; }).length;
+    var warn = state.agents.filter(function (a) { return a.state === 'warn'; }).length;
+    return '<div class="agent-line"><span class="agent-dots">' + state.agents.map(function (a) {
+      return '<i class="' + a.state + '" title="' + h(a.code + ' ' + a.name + ' · ' + a.note) + '"></i>';
+    }).join('') + '</span>' +
+      '<span class="muted small">12 AI 에이전트 · 정상 ' + ok + ' · 확인 ' + warn + '</span>' +
+      '<button class="link" data-act="agent">점검단 보기</button></div>';
+  }
+
+  function outputPanelHtml() {
+    if (!hasData()) {
+      return '<div class="side-card"><div class="side-head"><span class="step-dot">3</span><div><h2>받을 문서</h2><p>점검이 끝나면 여기에 생깁니다.</p></div></div>' +
+        '<div class="out-placeholder">' + ['Word 보고서', 'Excel 표', 'PPT 보고', '메일 초안'].map(function (t) {
+          return '<div class="out-ghost"><span>📄</span>' + t + '</div>';
+        }).join('') + '</div></div>';
+    }
+    var docs = [
+      { k: 'docx', ico: '📝', name: 'Word 보고서', desc: '결재란·요약·표 포함' },
+      { k: 'xlsx', ico: '📊', name: 'Excel 표', desc: '4시트 · 수식 포함' },
+      { k: 'pptx', ico: '📈', name: 'PPT 보고', desc: '16:9 · 네이티브 표' },
+      { k: 'mail', ico: '✉️', name: '메일 초안', desc: '결론 우선 · 회신 기한' }
+    ];
+    var doc = buildModels().doc;
+    return '<div class="side-card">' +
+      '<div class="side-head"><span class="step-dot">3</span><div><h2>받을 문서</h2><p>눌러서 바로 내려받으세요.</p></div></div>' +
+      '<div class="out-list">' + docs.map(function (d) {
+        return '<button class="out-item" data-act="download" data-v="' + d.k + '"><span>' + d.ico + '</span><div><b>' + d.name + '</b><em>' + d.desc + '</em></div><i>↓</i></button>';
+      }).join('') + '</div>' +
+      '<div class="mini-doc"><span class="mini-label">미리보기</span><b>' + h(doc.title) + '</b><p>' + h(C.truncate(doc.lead || '', 96)) + '</p>' +
+      '<button class="btn ghost small block" data-act="go" data-v="docs">문서·메일 크게 보기 →</button></div>' +
+      '</div>' +
+      '<div class="side-card log-mini"><h3>실행 기록</h3>' +
+      (state.log.length ? '<ul>' + state.log.slice(0, 4).map(function (l) { return '<li><time>' + h(l.time) + '</time>' + h(l.text) + '</li>'; }).join('') + '</ul>' : '<p class="muted small">아직 기록이 없습니다.</p>') +
+      '</div>';
+  }
+
+  function promptPreviewHtml() {
+    var m = buildModels();
+    var first = state.prompt.docs[0];
+    if (!first || first === 'xlsx') return xlsxPreview(m.excel);
+    if (first === 'pptx') return pptPreview(m.ppt);
+    if (first === 'mail') return mailPreview(m.mail);
+    return docPreview(m.doc);
+  }
+
+  /* ------------------------------------------------------------- 프롬프트 결과 */
+  function promptWorkspaceHtml() {
+    var p = state.prompt;
+    var label = { docx: ['Word', '보고서 · 결재란', '📝'], pptx: ['PowerPoint', '보고용 16:9', '📈'], xlsx: ['Excel', '판정·일정·KPI', '📊'], mail: ['메일 초안', '검토 요청', '✉️'] };
+    return '<div class="workspace">' +
+      '<aside class="ws-side"><div class="side-card">' +
+      '<div class="side-head"><span class="step-dot">1</span><div><h2>요청을 이렇게 이해했어요</h2><p>다르면 다시 써 주세요.</p></div></div>' +
+      '<dl class="req-list">' +
+      '<div><dt>주제</dt><dd>' + h(p.topic) + '</dd></div>' +
+      '<div><dt>문서</dt><dd>' + h(p.docs.map(function (d) { return label[d][0]; }).join(' · ')) + '</dd></div>' +
+      '<div><dt>종류</dt><dd>' + h(p.kindLabel) + '</dd></div>' +
+      '<div><dt>기간</dt><dd>' + p.weeks + '주</dd></div>' +
+      '<div><dt>대상</dt><dd>' + h(p.audience.label) + '</dd></div>' +
+      '</dl>' +
+      (p.rule ? '<div class="rule-box"><b>조건식을 찾았어요</b><span>' + h(p.rule.sample || '') + '</span><em>' + (p.ruleSource === '첨부 파일' ? '첨부 파일 ' + (p.ruleRows || []).length + '행에 적용' : (p.ruleSource === '본문 명단' ? '본문 명단 ' + (p.ruleRows || []).length + '명에 적용' : '빈 입력 양식 12행으로 생성')) + '</em></div>' : '') +
+      '<button class="btn ghost block" data-act="prompt-reset">요청 다시 쓰기</button>' +
+      '</div></aside>' +
+      '<section class="ws-main">' +
+      '<div class="center-head"><div class="center-title"><span class="step-dot">2</span><h1>' + h(p.title) + '</h1></div>' +
+      '<div class="center-actions"><button class="btn ghost small" data-act="go" data-v="docs">크게 보기</button></div></div>' +
+      '<div class="req-preview">' + promptPreviewHtml() + '</div>' +
+      '<div class="preview-foot"><span class="muted small">문서 전체는 「문서·메일 받기」에서 크게 볼 수 있습니다.</span>' +
+      '<button class="btn ghost small" data-act="go" data-v="docs">전체 보기 →</button></div>' +
+      '</section>' +
+      '<aside class="ws-side right"><div class="side-card">' +
+      '<div class="side-head"><span class="step-dot">3</span><div><h2>받을 문서</h2><p>요청하신 ' + p.docs.length + '종입니다.</p></div></div>' +
+      '<div class="out-list">' + p.docs.map(function (d) {
+        return '<button class="out-item" data-act="download" data-v="' + d + '"><span>' + label[d][2] + '</span><div><b>' + label[d][0] + '</b><em>' + label[d][1] + '</em></div><i>↓</i></button>';
+      }).join('') + '</div>' +
+      (p.rule ? '<div class="mini-doc"><span class="mini-label">들어 있는 수식</span>' +
+        '<code>D6 =' + h(O.judgmentFormula(p.rule, 'C').replace(/\{r\}/g, '6').replace(/</g, '<')) + '</code>' +
+        '<code>합격 인원 =COUNTIF(D6:D17,"' + h(p.rule.passLabel) + '")</code>' +
+        '<code>평균 =AVERAGE(C6:C17)</code>' +
+        '<p class="muted small">점수를 바꾸면 판정이 자동으로 다시 계산됩니다.</p></div>'
+        : '<div class="mini-doc"><span class="mini-label">안내</span><p>첨부 데이터가 없어 수치는 비워 두었습니다. 필요한 값만 채우면 됩니다.</p></div>') +
+      '</div></aside>' +
+      '</div>';
+  }
+
+  /* -------------------------------------------------------------- 부서 보고 */
+  function viewDept() {
+    if (state.mode === 'prompt') return modeMismatch('문서 작성 모드예요', '부서별 점검은 회사 데이터가 있어야 합니다. 문서는 「문서·메일 받기」에서 확인하세요.');
+    if (!hasData()) return '<div class="page">' + emptyCard('아직 점검하지 않았어요', '데이터를 넣고 점검을 실행하면 부서 4곳의 오늘 보고가 나옵니다.', '<button class="btn primary" data-act="go" data-v="home">데이터 넣으러 가기</button>') + '</div>';
+    var order = ['marketing', 'sales', 'support', 'finance'];
+    return '<div class="page"><div class="page-head"><h1>부서 보고</h1><p>부서 AI 팀장 4명이 오늘 한 일·막힌 일·내일 할 일을 정리했습니다. 모든 숫자는 올린 데이터에서 계산했습니다.</p></div>' +
+      '<div class="dept-grid">' + order.map(function (d) {
+        var r = state.deptReports[d];
+        var meta = D.DEPT_META[d];
+        if (!r) return '';
+        return '<article class="card dept-card">' +
+          '<div class="dept-head"><span class="dept-code" style="--c:' + meta.color + '">' + meta.agent + '</span><div><h2>' + meta.label + ' <small>AI 팀장</small></h2><p>' + h(r.subtitle) + '</p></div></div>' +
+          '<p class="dept-headline">' + h(r.headline) + '</p>' +
+          '<div class="dept-kpis">' + r.kpis.slice(0, 4).map(function (k) {
+            return '<div class="dk"><span>' + h(k.label) + '</span><b>' + h(k.value) + '</b>' + deltaHtml(k.delta) + '</div>';
+          }).join('') + '</div>' +
+          '<div class="lists">' +
+          listBlock('오늘 한 일', r.done, 'ok') +
+          listBlock('막힌 일', r.stuck, 'warn') +
+          listBlock('다음 할 일', r.next, 'next') +
+          '</div>' +
+          (r.missing && r.missing.length ? '<p class="coverage">데이터에 없어 계산하지 않은 항목: ' + h(r.missing.join(', ')) + '</p>' : '') +
+          dimTable(r) +
+          '</article>';
+      }).join('') + '</div></div>';
+  }
+
+  function listBlock(title, items, cls) {
+    if (!items || !items.length) return '<div class="list-block ' + cls + '"><h4>' + title + '</h4><p class="muted">없음</p></div>';
+    return '<div class="list-block ' + cls + '"><h4>' + title + '</h4><ul>' + items.slice(0, 4).map(function (t) { return '<li>' + h(t) + '</li>'; }).join('') + '</ul></div>';
+  }
+
+  function dimTable(r) {
+    if (!r.dims || !r.dims.length) return '';
+    var keys = Object.keys(r.dims[0]).filter(function (k) { return k !== 'name'; });
+    var labels = { leads: '리드', mql: 'MQL', sql: 'SQL', spend: '지출', calls: '통화', meetings: '미팅', proposals: '제안', won: '계약', wonAmount: '계약금액', ticketsIn: '문의', resolved: '해결', firstResponse: '첫응답', csat: 'CSAT', tasksDone: '완료', blocked: '지연', cycle: '평균처리' };
+    return '<div class="table-wrap mini"><table><thead><tr><th>' + h(r.dimLabel || '구분') + '</th>' +
+      keys.map(function (k) { return '<th class="num">' + h(labels[k] || k) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      r.dims.slice(0, 8).map(function (row) {
+        return '<tr><td>' + h(row.name) + '</td>' + keys.map(function (k) {
+          var v = row[k];
+          if (v === null || v === undefined) return '<td class="num">—</td>';
+          if (k === 'wonAmount' || k === 'spend') return '<td class="num">' + h(A.short(v)) + '</td>';
+          if (k === 'firstResponse' || k === 'cycle') return '<td class="num">' + Math.round(v) + '분</td>';
+          if (k === 'csat') return '<td class="num">' + Number(v).toFixed(2) + '</td>';
+          if (k === 'leads' || k === 'mql' || k === 'sql' || k === 'calls' || k === 'meetings' || k === 'proposals' || k === 'won' || k === 'ticketsIn' || k === 'resolved' || k === 'tasksDone' || k === 'blocked') return '<td class="num">' + C.fmtNum(v) + '</td>';
+          return '<td class="num">' + h(String(v)) + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  /* -------------------------------------------------------------- 숫자 대조 */
+  function viewGaps() {
+    if (state.mode === 'prompt') return modeMismatch('문서 작성 모드예요', '숫자 대조는 회사 데이터가 있어야 합니다. 요청 문서는 「문서·메일 받기」에 있어요.');
+    if (!hasData()) return '<div class="page">' + emptyCard('아직 점검하지 않았어요', '데이터를 넣으면 마케팅↔영업, 영업↔재무, 고객지원↔운영 숫자를 맞대어 차이를 찾습니다.', '<button class="btn primary" data-act="go" data-v="home">데이터 넣으러 가기</button>') + '</div>';
+    var g = state.gaps;
+    return '<div class="page">' +
+      '<div class="page-head"><h1>부서 간 숫자 대조</h1><p>한 부서 보고만으로는 안 보이는 차이를 찾습니다. 예: 마케팅 리드 264 vs 영업 통화 86 → 178건이 어디로 갔지?</p></div>' +
+      '<div class="jev card">' +
+      '<div class="jev-head"><span class="jev-badge">JEV</span><div><h2>총괄 교차검증</h2><p>' + h(state.brief.verdictLine) + '</p></div></div>' +
+      '<div class="jev-stats"><div><b>' + g.length + '</b><span>찾은 차이</span></div><div><b>' + g.filter(function (x) { return x.severity === 'high'; }).length + '</b><span>오늘 결정 필요</span></div><div><b>' + (state.metrics.meta.coverage.marketing.have + state.metrics.meta.coverage.sales.have + state.metrics.meta.coverage.support.have + state.metrics.meta.coverage.finance.have + state.metrics.meta.coverage.ops.have) + '</b><span>확인된 지표</span></div></div>' +
+      '</div>' +
+      (g.length ? g.map(gapCardHtml).join('') : emptyCard('부서 간 수치가 서로 맞습니다', '오늘 데이터에서는 어긋난 숫자를 찾지 못했습니다. 새 데이터로 다시 점검해 보세요.', '<button class="btn ghost" data-act="run-again">다시 점검</button>')) +
+      '</div>';
+  }
+
+  function gapCardHtml(g) {
+    var max = Math.max(g.a.value || 0, g.b.value || 0) || 1;
+    return '<article class="card gap-card" id="gap-' + g.id + '">' +
+      '<div class="gap-card-head"><span class="gap-num">' + g.num + '</span>' +
+      '<div class="gap-card-title"><h2>' + h(g.title) + '</h2><p>' + h(g.auditor) + ' · ' + h(g.a.src) + ' ↔ ' + h(g.b.src) + '</p></div>' + badge(g.severity) + '</div>' +
+      '<div class="compare">' +
+      '<div class="cmp"><span>' + h(g.a.label) + '</span><b>' + C.fmtNum(g.a.value) + g.a.unit + '</b><div class="bar"><i style="width:' + Math.round((g.a.value / max) * 100) + '%"></i></div></div>' +
+      '<div class="cmp-gap"><span>차이</span><b>' + C.fmtNum(g.gap) + g.gapUnit + '</b><em>' + pctText(g.gapPct) + '</em></div>' +
+      '<div class="cmp b"><span>' + h(g.b.label) + '</span><b>' + C.fmtNum(g.b.value) + g.b.unit + '</b><div class="bar b"><i style="width:' + Math.round((g.b.value / max) * 100) + '%"></i></div></div>' +
+      '</div>' +
+      '<div class="evidence">' + g.evidence.map(function (e) {
+        return '<div class="ev"><span>' + h(e.text) + '</span>' + (e.calc ? '<code>' + h(e.calc) + '</code>' : '') + '</div>';
+      }).join('') + '</div>' +
+      (g.money ? '<div class="money"><div><span>' + h(g.money.label) + '</span><b>' + A.money(g.money.amount) + '</b></div>' +
+        '<p>계산: ' + h(g.money.calc) + (g.money.basis ? ' · 근거: ' + h(g.money.basis) : '') + ' <span class="tag">' + (g.money.kind === 'measured' ? '실측' : '추정') + '</span></p></div>' : '') +
+      '<div class="gap-actions"><button class="btn primary small" data-act="goto-decision" data-v="' + g.id + '">이 차이의 A/B 안 보기 →</button></div>' +
+      '</article>';
+  }
+
+  /* ----------------------------------------------------------- 해결안 선택 */
+  function viewDecide() {
+    if (state.mode === 'prompt') return modeMismatch('문서 작성 모드예요', 'A/B 결정은 데이터 점검에서 나옵니다. 지금은 요청하신 문서를 받아 보세요.');
+    if (!hasData()) return '<div class="page">' + emptyCard('결정할 항목이 아직 없어요', '먼저 점검을 실행하면 차이마다 A/B 두 가지 해결안이 만들어집니다.', '<button class="btn primary" data-act="go" data-v="home">데이터 넣으러 가기</button>') + '</div>';
+    var list = state.proposals;
+    var approved = list.filter(function (p) { return p.status === 'approved'; }).length;
+    return '<div class="page">' +
+      '<div class="page-head"><h1>해결안 선택</h1><p>각 차이마다 두 가지 안을 준비했습니다. 고른 안만 담당·기한이 붙어 실행됩니다. 승인 ' + approved + ' / ' + list.length + '건</p></div>' +
+      (list.length ? list.map(decisionCardHtml).join('') : emptyCard('결정할 항목이 없습니다', '오늘 데이터에서는 갭이 발견되지 않았습니다.', '')) +
+      '</div>';
+  }
+
+  function decisionCardHtml(p) {
+    var approvedOpt = p.options.filter(function (o) { return o.id === p.selected; })[0];
+    var status = p.status === 'approved'
+      ? '<span class="badge ok">승인됨 · ' + p.selected + '안</span>'
+      : '<span class="badge warn">결정 대기</span>';
+    return '<article class="card decision ' + (p.status === 'approved' ? 'approved' : '') + '" id="dec-' + p.id + '">' +
+      '<div class="dec-head"><div><span class="dec-num">' + p.id + '</span><h2>' + h(p.title) + '</h2></div>' + status + '</div>' +
+      '<p class="dec-problem">' + h(p.problem) + '</p>' +
+      (p.loss ? '<div class="dec-loss"><span>예상 손실</span><b>' + A.money(p.loss.amount) + '</b><em>' + h(p.loss.calc) + '</em></div>' : '') +
+      '<div class="options">' + p.options.map(function (o) {
+        var chosen = p.selected === o.id;
+        var rec = p.recommend === o.id;
+        return '<div class="option ' + (chosen ? 'chosen' : '') + ' ' + (rec ? 'rec' : '') + '">' +
+          (rec ? '<span class="rec-tag">추천</span>' : '') +
+          '<div class="opt-head"><span class="opt-id">' + o.id + '안</span><h3>' + h(o.name) + '</h3></div>' +
+          '<p>' + h(o.summary) + '</p>' +
+          '<dl>' +
+          '<div><dt>기대 효과</dt><dd>' + (o.impact && o.impact.amount ? A.short(o.impact.amount) : (o.impact ? o.impact.label : '—')) + '</dd></div>' +
+          '<div><dt>투입</dt><dd>' + h(o.effort) + '</dd></div>' +
+          '<div><dt>시점</dt><dd>' + h(o.when) + '</dd></div>' +
+          '<div><dt>위험</dt><dd>' + h(o.risk) + '</dd></div>' +
+          '</dl>' +
+          '<div class="opt-steps"><span>실행 과제 ' + o.steps.length + '개</span><ul>' + o.steps.map(function (s) { return '<li>' + h(s.title) + '</li>'; }).join('') + '</ul></div>' +
+          '<button class="btn ' + (chosen ? 'ok' : (rec ? 'primary' : 'ghost')) + ' block" data-act="approve" data-p="' + p.id + '" data-o="' + o.id + '"' + (p.status === 'approved' && chosen ? ' disabled' : '') + '>' +
+          (chosen ? '✓ 이 안으로 승인됨' : '이 안으로 결정하기') + '</button>' +
+          '</div>';
+      }).join('') + '</div>' +
+      '<div class="dec-reason"><b>추천 이유</b><p>' + h(p.reason) + '</p></div>' +
+      (p.status === 'approved' ? '<div class="dec-exec"><b>실행</b>' +
+        '<button class="btn small" data-act="download" data-v="docx">Word로 받기</button>' +
+        '<button class="btn small" data-act="download" data-v="pptx">PPT로 받기</button>' +
+        '<button class="btn small" data-act="goto-mail">메일 초안 보기</button>' +
+        '<button class="btn small ghost" data-act="connector-open" data-v="jira">태스크보드에 만들기</button>' +
+        '<button class="btn small ghost" data-act="connector-open" data-v="slack">팀 채팅에 알리기</button>' +
+        '<span class="muted small">' + (approvedOpt ? '담당 ' + approvedOpt.steps[0].owner + ' · ' + approvedOpt.when : '') + '</span></div>' : '') +
+      '</article>';
+  }
+
+  /* --------------------------------------------------------- 문서·메일 받기 */
+  function viewDocs() {
+    if (state.mode === 'prompt' && !state.prompt) return modeMismatch('아직 요청한 문서가 없어요', '「오늘의 점검」에서 글로 요청하기를 눌러 주세요.');
+    if (state.mode !== 'prompt' && !hasData()) return '<div class="page">' + emptyCard('아직 만들 문서가 없어요', '데이터를 넣고 점검을 실행하면 Excel·Word·PPT·메일 초안이 만들어집니다.', '<button class="btn primary" data-act="go" data-v="home">데이터 넣으러 가기</button>') + '</div>';
+    var models = buildModels();
+    var tab = state.docTab || 'docx';
+    var tabs = [
+      { id: 'docx', label: 'Word 보고서', ico: '📝' },
+      { id: 'pptx', label: 'PPT 보고', ico: '📈' },
+      { id: 'xlsx', label: 'Excel 표', ico: '📊' },
+      { id: 'mail', label: '메일 초안', ico: '✉️' }
+    ];
+    return '<div class="page">' +
+      '<div class="page-head"><h1>문서·메일 받기</h1><p>' + (state.mode === 'prompt'
+        ? '요청만으로 만든 문서입니다. 수치는 비워 두었고, 채우면 엑셀에서 자동 계산됩니다.'
+        : '점검 결과를 대기업 보고 형식으로 정리했습니다. 미리보기에서 제목·요약을 고치면 파일에 반영됩니다.') + '</p></div>' +
+      '<div class="doc-tabs">' + tabs.map(function (t) {
+        return '<button class="doc-tab ' + (tab === t.id ? 'active' : '') + '" data-act="doc-tab" data-v="' + t.id + '"><span>' + t.ico + '</span>' + t.label + '</button>';
+      }).join('') + '</div>' +
+      '<div class="doc-toolbar">' +
+      '<button class="btn primary" data-act="download" data-v="' + tab + '">' + (tab === 'mail' ? '메일 초안 복사' : '내려받기 (.') + (tab === 'mail' ? '' : tab) + (tab === 'mail' ? '' : ')') + '</button>' +
+      (state.settings.aiKey ? '<button class="btn ghost" data-act="ai-polish">문장 다듬기 (AI)</button>' : '') +
+      (tab === 'mail' ? '<button class="btn ghost" data-act="mail-copy">본문 복사</button><button class="btn ghost" data-act="gmail">Gmail 작성 창</button><button class="btn ghost" data-act="mailto">메일 앱</button><button class="btn ghost" data-act="connector-open" data-v="gmail">연결해서 바로 보내기</button>' : '') +
+      '<span class="muted small">' + (tab === 'docx' ? '제목과 요약은 미리보기에서 직접 고칠 수 있어요' : tab === 'pptx' ? '네이티브 표 · 16:9 · 페이지 번호 포함' : tab === 'xlsx' ? '수식 · 서식 · 자동 필터 · 틀 고정 포함' : '받는 사람은 고급 설정에서 바꿀 수 있어요') + '</span>' +
+      '</div>' +
+      '<div class="doc-preview">' + (tab === 'docx' ? docPreview(models.doc) : tab === 'pptx' ? pptPreview(models.ppt) : tab === 'xlsx' ? xlsxPreview(models.excel) : mailPreview(models.mail)) + '</div>' +
+      '<div class="card log-card"><div class="card-head"><h2>실행 기록</h2><span class="muted small">실제로 누른 것만 기록합니다</span></div>' +
+      (state.log.length ? '<ul class="log">' + state.log.map(function (l) { return '<li><time>' + h(l.time) + '</time><span class="log-' + h(l.kind) + '">' + h(l.text) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">아직 기록이 없습니다.</p>') +
+      '</div></div>';
+  }
+
+  function modeMismatch(title, desc) {
+    return '<div class="page">' + emptyCard(title, desc,
+      '<button class="btn primary" data-act="reset">데이터 점검으로 전환</button><button class="btn ghost" data-act="go" data-v="docs">문서 보기</button>') + '</div>';
+  }
+
+  /* ------------------------------------------------------------- 고급 설정 */
+  function viewAdvanced() {
+    var p = state.profile;
+    return '<div class="page">' +
+      '<div class="page-head"><h1>고급 설정</h1><p>처음 쓰는 분은 건드리지 않아도 됩니다. 회사 정보·외부 연결·AI 키를 여기서 설정합니다.</p></div>' +
+      '<div class="acc">' +
+      accItem('profile', '① 회사·작성자 정보', '문서 표지, 메타 표, 메일 서명에 쓰입니다.', true,
+        '<div class="form-grid">' +
+        field('회사명', 'company', p.company) +
+        field('부서', 'department', p.department) +
+        field('작성자', 'author', p.author) +
+        field('받는 사람(메일)', 'mailTo', p.mailTo, 'email', '예: ceo@company.com') +
+        field('참조(메일)', 'mailCc', p.mailCc, 'email', '쉼표로 구분') +
+        field('첫 응답 목표(분)', 'slaMinutes', p.slaMinutes, 'number') +
+        '</div>' +
+        '<div class="form-grid"><div class="field wide"><label>메일 서명</label><textarea data-profile="signature" rows="2" placeholder="예) 한울상사 경영지원 박영준 · 010-0000-0000">' + h(p.signature || '') + '</textarea></div></div>' +
+        '<button class="btn primary" data-act="save-profile">저장</button>') +
+      accItem('connectors', '② 외부 프로그램 연결', 'CRM·태스크보드·팀 채팅·메일로 결과를 보냅니다. 기본은 읽기 전용 안전장치가 켜져 있습니다.', false,
+        connectorsHtml()) +
+      accItem('ai', '③ AI 키 (선택)', '키가 없어도 모든 계산과 문서 생성이 됩니다. 키를 넣으면 요약 문장을 AI로 다듬을 수 있습니다.', false,
+        '<div class="form-grid">' +
+        '<div class="field wide"><label>API 주소</label><input data-ai="aiBase" value="' + h(state.settings.aiBase) + '" placeholder="https://api.openai.com/v1"></div>' +
+        '<div class="field"><label>모델</label><input data-ai="aiModel" value="' + h(state.settings.aiModel) + '" placeholder="gpt-4o-mini"></div>' +
+        '<div class="field"><label>API 키</label><input data-ai="aiKey" type="password" value="' + h(state.settings.aiKey) + '" placeholder="sk-..."></div>' +
+        '</div><p class="muted small">키는 이 브라우저(localStorage)에만 저장되며 서버로 보내지 않습니다.</p>' +
+        '<button class="btn ghost" data-act="ai-test">연결 테스트</button> <button class="btn primary" data-act="save-ai">저장</button>' +
+        '<details class="prompt-rules"><summary>AI에 넣는 문체 규칙 보기</summary><pre class="code block">' + h(ATC.style.SYSTEM_PROMPT) + '</pre></details>') +
+      accItem('auto', '④ 매일 아침 자동 실행', '브라우저가 닫혀 있으면 자동 실행되지 않습니다. Pickle 예약 작업이나 서버 cron에 이 화면을 연결해야 합니다.', false,
+        '<div class="form-grid"><div class="field"><label>희망 시각</label><input data-auto="autoTime" type="time" value="' + h(state.settings.autoTime) + '"></div></div>' +
+        '<p class="muted small">지금은 설정만 저장합니다. 자동 실행은 아래 주소를 예약 작업에 연결해 주세요.</p>' +
+        '<code class="code">' + h(location.origin + location.pathname) + '</code>' +
+        '<button class="btn ghost" data-act="save-auto">저장</button>') +
+      '</div></div>';
+  }
+
+  function accItem(id, title, desc, open, body) {
+    return '<details class="acc-item" ' + (open ? 'open' : '') + ' id="acc-' + id + '"><summary><div><h2>' + h(title) + '</h2><p>' + h(desc) + '</p></div><span class="chev">▾</span></summary><div class="acc-body">' + body + '</div></details>';
+  }
+
+  function field(label, key, value, type, ph) {
+    return '<div class="field"><label>' + h(label) + '</label><input data-profile="' + key + '" type="' + (type || 'text') + '" value="' + h(value === null || value === undefined ? '' : value) + '" placeholder="' + h(ph || '') + '"></div>';
+  }
+
+  function connectorsHtml() {
+    return '<p class="muted small">연결을 누르면 주소와 토큰을 넣고 실제로 호출해 볼 수 있습니다. 저장은 이 브라우저에만 됩니다.</p>' +
+      '<div class="conn-grid">' + ATC.connectors.CATALOG.map(function (cat) {
+        var inst = state.connectors[cat.id];
+        var has = inst && inst.auth && inst.auth.token || (inst && inst.values && Object.keys(inst.values).some(function (k) { return inst.values[k]; }));
+        var last = state.connLast && state.connLast[cat.id];
+        return '<div class="conn-card"><div class="conn-top"><span class="conn-dot" style="--c:' + cat.accent + '"></span><b>' + h(cat.name) + '</b><span class="badge ' + (has ? 'ok' : '') + '">' + (has ? '설정됨' : '미설정') + '</span></div>' +
+          '<p>' + h(cat.easy) + '</p>' +
+          (cat.cors === 'blocked' ? '<p class="conn-warn">브라우저 차단(CORS) · 프록시 필요</p>' : '') +
+          (last ? '<p class="conn-last ' + (last.ok ? 'ok' : 'err') + '">최근: ' + h(last.message) + '</p>' : '') +
+          '<button class="btn small ghost" data-act="connector-open" data-v="' + cat.id + '">연결 설정</button></div>';
+      }).join('') + '</div>';
+  }
+
+  /* --------------------------------------------------------------- 미리보기 */
+  function buildModels() {
+    if (state.mode === 'prompt') {
+      var doc = O.promptDocModel(state);
+      return {
+        doc: applyEdits(doc),
+        ppt: O.promptPptModel(state),
+        excel: O.promptExcelSheets(state),
+        mail: state.promptMail
+      };
+    }
+    return {
+      doc: applyEdits(O.docModel(state)),
+      ppt: O.pptModel(state),
+      excel: O.excelSheets(state),
+      mail: O.mail(state)
+    };
+  }
+
+  function applyEdits(model) {
+    var e = state.docEdits || {};
+    if (!model) return model;
+    if (e.title) model.title = e.title;
+    if (e.lead) model.lead = e.lead;
+    (model.sections || []).forEach(function (sec, i) {
+      if (e['sec' + i]) sec.lead = e['sec' + i];
+    });
+    if (e.action0 && model.actions && model.actions[0]) model.actions[0].task = e.action0;
+    return model;
+  }
+
+  function docPreview(model) {
+    if (!model) return '';
+    return '<div class="paper">' +
+      '<div class="paper-cover">' +
+      '<span class="paper-eyebrow">' + h((model.company || '') + ' · ' + (model.typeLabel || '')) + '</span>' +
+      '<h2 contenteditable="true" data-edit="title" spellcheck="false">' + h(model.title) + '</h2>' +
+      '<p>' + h(model.subtitle || '') + '</p>' +
+      '<div class="paper-meta"><span>문서번호 ' + h((model.meta && model.meta.docNo) || '—') + '</span><span>' + h(model.date) + '</span><span>' + h((model.meta && model.meta.author) || '') + '</span></div>' +
+      '</div>' +
+      '<div class="paper-body">' +
+      '<div class="paper-label">EXECUTIVE SUMMARY</div>' +
+      '<p class="paper-lead" contenteditable="true" data-edit="lead" spellcheck="false">' + h(model.lead || '') + '</p>' +
+      '<div class="paper-kpis">' + (model.kpis || []).map(function (k) {
+        return '<div><span>' + h(k.label) + '</span><b>' + h(k.value) + '</b><em>' + h(k.note || '') + '</em></div>';
+      }).join('') + '</div>' +
+      (model.sections || []).map(function (sec, i) {
+        return '<section class="paper-sec"><h3><i>' + (i + 1) + '</i>' + h(sec.heading) + '</h3>' +
+          (sec.lead ? '<p contenteditable="true" data-edit="sec' + i + '" spellcheck="false">' + h(sec.lead) + '</p>' : '') +
+          (sec.bullets || []).map(function (b) { return '<p class="bullet">• ' + h(b) + '</p>'; }).join('') +
+          (sec.table ? '<div class="table-wrap"><table><thead><tr>' + sec.table.cols.map(function (c, ci) {
+            return '<th class="' + (sec.table.aligns && sec.table.aligns[ci] === 'right' ? 'num' : '') + '">' + h(c) + '</th>';
+          }).join('') + '</tr></thead><tbody>' + sec.table.rows.map(function (row) {
+            return '<tr>' + row.map(function (cell, ci) {
+              return '<td class="' + (sec.table.aligns && sec.table.aligns[ci] === 'right' ? 'num' : '') + '">' + h(cell) + '</td>';
+            }).join('') + '</tr>';
+          }).join('') + '</tbody></table></div>' : '') +
+          (sec.note ? '<p class="note">' + h(sec.note) + '</p>' : '') +
+          '</section>';
+      }).join('') +
+      (model.actions && model.actions.length ? '<section class="paper-sec"><h3><i>' + ((model.sections || []).length + 1) + '</i>Action Items</h3>' +
+        '<div class="table-wrap"><table><thead><tr><th>No</th><th>할 일</th><th>담당</th><th>기한</th><th>상태</th></tr></thead><tbody>' +
+        model.actions.map(function (a, i) { return '<tr><td>' + (i + 1) + '</td><td>' + h(a.task) + '</td><td>' + h(a.owner) + '</td><td>' + h(a.due) + '</td><td>' + h(a.status) + '</td></tr>'; }).join('') +
+        '</tbody></table></div></section>' : '') +
+      '<section class="paper-sec"><h3><i>' + ((model.sections || []).length + 2) + '</i>결재</h3>' +
+      '<div class="table-wrap"><table class="approve"><thead><tr><th>담당</th><th>팀장</th><th>임원</th></tr></thead><tbody><tr><td>（서명）</td><td>（서명）</td><td>（서명）</td></tr></tbody></table></div></section>' +
+      '<p class="paper-foot">' + h(model.footer || '') + '</p>' +
+      '</div></div>';
+  }
+
+  function pptPreview(model) {
+    if (!model) return '';
+    var slides = [{ type: 'cover', title: model.title, subtitle: model.subtitle, lead: model.lead }];
+    slides.push({ type: 'summary', title: model.summaryTitle || '요약', kpis: model.kpis, lead: model.lead, points: model.summaryPoints });
+    (model.sections || []).forEach(function (s) { slides.push({ type: 'section', sec: s }); });
+    if (model.actions && model.actions.length) slides.push({ type: 'plan', actions: model.actions });
+    slides.push({ type: 'closing' });
+
+    function frame(inner, i, extra) {
+      return '<div class="ppt-frame"><div class="ppt-canvas ' + (extra || '') + '">' + inner +
+        '<em class="s-page">' + (i + 1) + ' / ' + slides.length + '</em></div></div>';
+    }
+    return '<div class="ppt-note"><b>실제 PPT와 같은 순서·구성입니다.</b> 내려받으면 16:9 슬라이드에 네이티브 표·텍스트로 들어가 PowerPoint에서 바로 고칠 수 있습니다.</div>' +
+      '<div class="ppt-grid">' + slides.map(function (s, i) {
+      var i0 = i;
+      if (s.type === 'cover') {
+        return frame('<span class="s-eyebrow">AI TEAM COMMAND · ' + h(model.typeLabel || '경영 브리핑') + '</span>' +
+          '<h2>' + h(s.title) + '</h2><div class="s-rule"></div><p>' + h(s.subtitle || '') + '</p>', i0, 'cover');
+      }
+      if (s.type === 'closing') {
+        return frame('<span class="s-eyebrow">NEXT STEP</span><h2>점검은 끝났습니다. 결정만 남았습니다.</h2><p>고른 안은 담당과 기한이 붙어 실행되고, 문서와 메일로 남습니다.</p>', i0, 'cover closing');
+      }
+      var head = '<div class="s-bar"></div><div class="s-head"><span>' + h(s.type === 'summary' ? 'EXECUTIVE SUMMARY · 오늘의 결론' : s.type === 'plan' ? 'ROADMAP · 실행 로드맵' : (s.sec.heading || '')) + '</span><span class="s-foot">AI TEAM COMMAND · 12 AI 에이전트</span></div>';
+      if (s.type === 'summary') {
+        return frame(head + '<h3>' + h(s.title) + '</h3>' +
+          '<p class="s-lead">' + h(C.truncate(s.lead || '', 130)) + '</p>' +
+          '<div class="s-kpis">' + (s.kpis || []).slice(0, 4).map(function (k) { return '<div><span>' + h(k.label) + '</span><b>' + h(k.value) + '</b></div>'; }).join('') + '</div>' +
+          '<div class="s-points">' + (s.points || []).slice(0, 3).map(function (p) { return '<div>· ' + h(C.truncate(p, 60)) + '</div>'; }).join('') + '</div>', i0);
+      }
+      if (s.type === 'plan') {
+        return frame(head + '<h3>실행 과제 ' + s.actions.length + '개 — 담당·기한</h3>' +
+          '<div class="s-rows">' + s.actions.slice(0, 6).map(function (a, j) { return '<div><b>' + (j + 1) + '. ' + h(C.truncate(a.task, 52)) + '</b><span>' + h(a.owner) + ' · ' + h(a.due) + '</span></div>'; }).join('') + '</div>', i0);
+      }
+      var sec = s.sec;
+      return frame(head + '<h3>' + h(C.truncate(sec.takeaway || sec.heading || '', 52)) + '</h3>' +
+        (sec.table
+          ? '<div class="s-table"><table><thead><tr>' + sec.table.cols.map(function (c) { return '<th>' + h(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+            sec.table.rows.slice(0, 6).map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + h(C.truncate(c, 40)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>'
+          : '<div class="s-rows">' + (sec.bullets || []).slice(0, 4).map(function (b) { return '<div><b>' + h(C.truncate(b, 70)) + '</b></div>'; }).join('') + '</div>'), i0);
+    }).join('') + '</div>';
+  }
+
+  function xlsxPreview(sheets) {
+    if (!sheets) return '';
+    return '<div class="sheet-tabs">' + sheets.map(function (s, i) {
+      return '<button class="sheet-tab ' + (i === 0 ? 'active' : '') + '" data-act="sheet-tab" data-v="' + i + '">' + h(s.previewName || s.name) + '</button>';
+    }).join('') + '</div>' +
+      sheets.map(function (s, i) {
+        return '<div class="sheet ' + (i === 0 ? 'active' : '') + '" data-sheet="' + i + '">' +
+          s.blocks.map(function (b) {
+            if (b.t === 'title') return '<h3 class="x-title">' + h(b.text) + '</h3>';
+            if (b.t === 'sub') return '<p class="x-sub">' + h(b.text) + '</p>';
+            if (b.t === 'heading') return '<h4 class="x-heading">' + h(b.text) + '</h4>';
+            if (b.t === 'note') return '<p class="x-note">' + h(b.text) + '</p>';
+            if (b.t === 'space') return '<div class="x-space"></div>';
+            if (b.t === 'kpi') return '<div class="x-kpi">' + (b.items || []).map(function (it) {
+              return '<div><span>' + h(it.label) + '</span><b>' + h(it.value) + '</b></div>';
+            }).join('') + '</div>';
+            if (b.t === 'table') {
+              return '<div class="table-wrap"><table><thead><tr>' + (b.cols || []).map(function (c) {
+                return '<th class="' + (c.type === 'number' || c.type === 'pct' || c.type === 'decimal' ? 'num' : '') + '">' + h(c.label) + '</th>';
+              }).join('') + '</tr></thead><tbody>' +
+                (b.rows || []).map(function (row) {
+                  return '<tr>' + (b.cols || []).map(function (c, ci) {
+                    var v = row[ci];
+                    if (v && typeof v === 'object') v = (v.v !== undefined ? v.v : '');
+                    if (c.formula) {
+                      var num = typeof c.calc === 'function' ? c.calc(row) : null;
+                      v = (num === null || num === undefined || isNaN(num)) ? '' : (c.type === 'pct' ? (num * 100).toFixed(1) + '%' : C.fmtNum(num, 1));
+                    } else if (typeof v === 'number') {
+                      v = c.type === 'pct' ? (v * 100).toFixed(1) + '%' : (c.type === 'decimal' ? C.fmtNum(v, 1) : C.fmtNum(v));
+                    }
+                    return '<td class="' + (c.type === 'number' || c.type === 'pct' || c.type === 'decimal' ? 'num' : '') + '">' + h(v === null || v === undefined ? '' : v) + '</td>';
+                  }).join('') + '</tr>';
+                }).join('') + '</tbody></table></div>';
+            }
+            return '';
+          }).join('') + '</div>';
+      }).join('') +
+      (state.prompt && state.prompt.rule ? '<div class="formula-list"><b>들어 있는 실제 수식</b><ul>' +
+        '<li><code>D6</code> =' + h(O.judgmentFormula(state.prompt.rule, 'C').replace(/\{r\}/g, '6')) + '</li>' +
+        '<li><code>합격 인원</code> =COUNTIF(D6:D17,"' + h(state.prompt.rule.passLabel) + '")</li>' +
+        '<li><code>평균</code> =AVERAGE(C6:C17)</li>' +
+        '<li><code>응시 인원</code> =COUNTA(C6:C17)</li>' +
+        '<li><code>비율</code> =COUNTIF(D6:D17,"' + h(state.prompt.rule.passLabel) + '")/COUNTA(C6:C17)</li></ul>' +
+        '<p class="muted small">엑셀에서 점수를 바꾸면 판정·집계가 자동으로 다시 계산됩니다.</p></div>' : '');
+  }
+
+  function mailPreview(mail) {
+    if (!mail) return '<p class="muted">메일 초안을 만들 수 없습니다.</p>';
+    return '<div class="mail"><div class="mail-head"><div><span>받는 사람</span><b>' + h(mail.to || '지정 필요 (고급 설정)') + '</b></div>' +
+      (mail.cc ? '<div><span>참조</span><b>' + h(mail.cc) + '</b></div>' : '') +
+      '<div><span>제목</span><b>' + h(mail.subject) + '</b></div></div>' +
+      '<pre class="mail-body" id="mailBody">' + h(mail.body) + '</pre>' +
+      '<p class="muted small">외부 발송은 「연결해서 바로 보내기」에서 승인 카드를 거쳐야 나갑니다.</p></div>';
+  }
+
+  /* ------------------------------------------------------------ 점검 실행 */
+  function runAnalysis(opts) {
+    opts = opts || {};
+    if (!state.tables.length) { toast('먼저 데이터를 넣어 주세요.', 'warn'); return; }
+    state.mode = 'data';
+    state.docEdits = {};
+    var result = A.run(state.tables, state.profile);
+    state.metrics = result.metrics;
+    state.deptReports = result.deptReports;
+    state.gaps = result.gaps;
+    state.proposals = result.proposals;
+    state.brief = result.brief;
+    state.agents = result.agents;
+    /* 이전에 승인한 결정은 유지 */
+    var prev = {};
+    (state.approvals || []).forEach(function (a) { prev[a.id] = a; });
+    state.proposals.forEach(function (p) {
+      if (prev[p.id]) { p.status = 'approved'; p.selected = prev[p.id].selected; }
+    });
+    if (!state.approvals) state.approvals = [];
+    log('ok', '12 AI 점검 완료 · 표 ' + state.metrics.meta.tables + '개 / 행 ' + C.fmtNum(state.metrics.meta.rows) + '개');
+    toast('점검 완료 — 숫자 차이 ' + state.gaps.length + '건을 찾았습니다.', 'ok');
+    render();
+  }
+
+  function loadSample() {
+    state.tables = D.sampleTables();
+    state.dataLabel = '예시 데이터 · 한울상사';
+    state.mode = 'data';
+    state.approvals = [];
+    state.tasks = [];
+    state.log = [];
+    runAnalysis();
+  }
+
+  async function handleFiles(files) {
+    if (!files || !files.length) return;
+    try {
+      var tables = await D.readFiles(files);
+      if (!tables.length) throw new Error('표를 찾지 못했습니다.');
+      var recognized = tables.map(function (t) { var c = D.classify(t); return t.name + ' → ' + (c.role ? D.DEPT_META[c.role].label : '미인식') + (c.confidence === 'low' ? ' (확인 필요)' : ''); });
+      state.tables = tables;
+      state.dataLabel = Array.prototype.map.call(files, function (f) { return f.name; }).join(', ');
+      state.mode = 'data';
+      state.approvals = [];
+      state.tasks = [];
+      state.log = [];
+      log('file', '파일 ' + files.length + '개를 읽었습니다 · ' + recognized.join(' / '));
+      toast(recognized.join(' · '), 'ok');
+      runAnalysis();
+    } catch (e) {
+      showError('파일을 읽지 못했어요', e.message, [
+        { label: '예시로 먼저 체험', act: 'sample' },
+        { label: 'CSV로 저장해서 올리기', act: 'xlsx-tip' }
+      ]);
+    }
+  }
+
+  function runPrompt(text) {
+    var t = String(text || '').trim();
+    if (!t) { toast('만들고 싶은 문서를 한 줄로 적어 주세요.', 'warn'); return; }
+    state.promptText = t;
+    state.mode = 'prompt';
+    state.prompt = P.parse(t, state.profile);
+    if (state.prompt.rule && state.tables && state.tables.length) {
+      var rows = P.ruleRowsFromTables(state.tables, state.prompt.rule);
+      if (rows.length) { state.prompt.ruleRows = rows; state.prompt.ruleSource = '첨부 파일'; }
+    } else if (state.prompt.rule && state.prompt.ruleRows && state.prompt.ruleRows.length) {
+      state.prompt.ruleSource = '본문 명단';
+    }
+    state.promptMail = P.mailFor(state.prompt, state.profile);
+    state.docEdits = {};
+    state.docTab = state.prompt.rule ? 'xlsx' : (state.prompt.docs.indexOf('pptx') >= 0 ? 'pptx' : (state.prompt.docs.indexOf('docx') >= 0 ? 'docx' : 'xlsx'));
+    log('ok', '요청 분석: ' + state.prompt.title + ' · ' + state.prompt.docs.length + '종 문서');
+    toast('요청을 이해했어요. 문서 ' + state.prompt.docs.length + '종을 만들었습니다.', 'ok');
+    state.view = 'home';
+    render();
+  }
+
+  function promptPreviewHtml() {
+    var m = buildModels();
+    var first = state.prompt.docs[0];
+    if (!first || first === 'xlsx') return xlsxPreview(m.excel);
+    if (first === 'pptx') return pptPreview(m.ppt);
+    if (first === 'mail') return mailPreview(m.mail);
+    return docPreview(m.doc);
+  }
+
+  /* ------------------------------------------------------------- 프롬프트 결과 */
+  function promptResultHtml() {
+    var p = state.prompt;
+    var label = { docx: ['Word', '보고서 · 결재란', '📝'], pptx: ['PowerPoint', '보고용 16:9', '📈'], xlsx: ['Excel', '일정·체크리스트·KPI', '📊'], mail: ['메일 초안', '검토 요청', '✉️'] };
+    return '<div class="page">' + stepsHtml() +
+      '<div class="req-card card">' +
+      '<div class="req-head"><span class="pill ok">요청 이해 완료</span><span class="muted">첨부 데이터 없이 만든 문서입니다</span>' +
+      '<button class="btn ghost small" data-act="prompt-reset">요청 다시 쓰기</button></div>' +
+      '<div class="req-grid">' +
+      '<div><span>주제</span><b>' + h(p.topic) + '</b></div>' +
+      '<div><span>문서</span><b>' + h(p.docs.map(function (d) { return label[d][0]; }).join(' · ')) + '</b></div>' +
+      '<div><span>종류</span><b>' + h(p.kindLabel) + '</b></div>' +
+      '<div><span>기간</span><b>' + p.weeks + '주</b></div>' +
+      '<div><span>대상</span><b>' + h(p.audience.label) + '</b></div>' +
+      '<div><span>시작일</span><b>' + h(p.schedule[0].start) + '</b></div>' +
+      '</div>' +
+      (p.rule ? '<div class="rule-box"><b>조건식을 찾았어요</b><span>' + h(p.rule.sample || '') + '</span>' +
+        '<code>D6 = ' + h(O.judgmentFormula(p.rule, 'C').replace(/\{r\}/g, '6')) + '</code>' +
+        '<em>점수를 바꾸면 판정과 집계가 엑셀에서 자동으로 다시 계산됩니다. ' + (p.ruleSource === '첨부 파일' ? '첨부 파일 ' + (p.ruleRows || []).length + '행에 적용했습니다.' : (p.ruleSource === '본문 명단' ? '요청에 적힌 명단 ' + (p.ruleRows || []).length + '명에 적용했습니다.' : '빈 입력 양식 12행으로 만들었습니다.')) + '</em></div>' : '') +
+      '<p class="req-note">수치는 넣지 않았어요. 목표·실적 칸을 채우면 엑셀에서 달성률이 자동 계산됩니다.</p>' +
+      '</div>' +
+      '<div class="out-grid">' + p.docs.map(function (d) {
+        return '<button class="out-card" data-act="download" data-v="' + d + '"><span class="out-ico">' + label[d][2] + '</span><b>' + label[d][0] + '</b><em>' + label[d][1] + '</em><span class="out-dl">내려받기 ↓</span></button>';
+      }).join('') + '</div>' +
+      '<div class="card"><div class="card-head"><h2>문서 미리보기</h2><button class="link" data-act="go" data-v="docs">크게 보기 →</button></div>' +
+      '<div class="req-preview">' + docPreview(buildModels().doc) + '</div></div>' +
+      '</div>';
+  }
+
+  /* ---------------------------------------------------------------- 승인 */
+  function approve(pid, oid) {
+    var p = state.proposals.filter(function (x) { return x.id === pid; })[0];
+    if (!p) return;
+    var opt = p.options.filter(function (o) { return o.id === oid; })[0];
+    if (!opt) return;
+    p.status = 'approved';
+    p.selected = oid;
+    var baseDate = state.metrics.meta.asOf;
+    var start = new Date(baseDate + 'T09:00:00');
+    var tasks = opt.steps.map(function (s, i) {
+      var due = P.addBusinessDays(start, s.dueDays || (i + 1));
+      return {
+        id: pid + '-' + i, decisionId: pid, decision: p.title, task: s.title,
+        owner: s.owner || p.ownerName, due: C.fmtDate(due), priority: s.priority || '보통',
+        status: '대기', done: 0, createdAt: new Date()
+      };
+    });
+    state.tasks = state.tasks.filter(function (t) { return t.decisionId !== pid; }).concat(tasks);
+    state.approvals = (state.approvals || []).filter(function (a) { return a.id !== pid; });
+    state.approvals.push({ id: pid, selected: oid, at: C.fmtDateTime(new Date()) });
+    log('ok', '결정: ' + p.title + ' → ' + oid + '안 · 과제 ' + tasks.length + '개 생성');
+    toast(oid + '안으로 승인했습니다. 실행 과제 ' + tasks.length + '개가 생겼어요.', 'ok');
+    render();
+  }
+
+  /* -------------------------------------------------------------- 다운로드 */
+  function download(kind) {
+    if (kind === 'mail') {
+      var m = state.mode === 'prompt' ? state.promptMail : O.mail(state);
+      C.download(O.fileName(state, 'mail'), m.subject + '\n\n' + m.body, 'text/plain;charset=utf-8');
+      log('file', '메일 초안을 텍스트로 저장했습니다.');
+      toast('메일 초안을 저장했어요.', 'ok');
+      render();
+      return;
+    }
+    try {
+      var built = O.build(state, kind);
+      C.download(O.fileName(state, kind), built.bytes, built.mime);
+      log('file', built.label + ' 파일을 내려받았습니다 (' + C.bytesToSize(built.bytes.length) + ')');
+      toast(built.label + ' 파일을 만들었어요 (' + C.bytesToSize(built.bytes.length) + ')', 'ok');
+      render();
+    } catch (e) {
+      showError('파일을 만들지 못했어요', e.message, [{ label: '다시 시도', act: 'download', v: kind }]);
+    }
+  }
+
+  function copyText(text, okMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(okMsg || '복사했어요.', 'ok'); });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast(okMsg || '복사했어요.', 'ok'); } catch (e) { toast('복사가 막혔어요. 본문을 직접 선택해 주세요.', 'warn'); }
+      document.body.removeChild(ta);
+    }
+  }
+
+  /* --------------------------------------------------------------- 모달 */
+  function modal(html, opts) {
+    opts = opts || {};
+    var root = document.getElementById('modalRoot');
+    root.innerHTML = '<div class="modal-back' + (opts.wide ? ' wide' : '') + '"><div class="modal"><button class="modal-x" data-act="modal-close">✕</button>' + html + '</div></div>';
+    root.classList.add('open');
+  }
+  function closeModal() {
+    var root = document.getElementById('modalRoot');
+    root.classList.remove('open'); root.innerHTML = '';
+  }
+
+  function showError(title, message, actions) {
+    modal('<h2>' + h(title) + '</h2>' +
+      '<p class="modal-lead">' + h(message) + '</p>' +
+      '<div class="modal-actions">' + (actions || []).map(function (a) {
+        return '<button class="btn primary" data-act="' + a.act + '"' + (a.v ? ' data-v="' + a.v + '"' : '') + '>' + h(a.label) + '</button>';
+      }).join('') + '<button class="btn ghost" data-act="modal-close">닫기</button></div>');
+  }
+
+  function xlsxTip() {
+    modal('<h2>어떤 열이 있으면 좋을까요?</h2>' +
+      '<p class="modal-lead">첫 줄에 열 이름만 있으면 됩니다. 아래 이름과 비슷하면 자동으로 알아봅니다.</p>' +
+      '<div class="tip-grid">' +
+      '<div><b>마케팅</b><p>날짜 · 채널 · 지출 · 리드 · MQL · SQL</p></div>' +
+      '<div><b>영업</b><p>날짜 · 담당 · 통화 · 미팅 · 제안서 · 계약건수 · 계약금액</p></div>' +
+      '<div><b>고객지원</b><p>날짜 · 채널 · 유입문의 · 해결 · 첫응답(분) · CSAT</p></div>' +
+      '<div><b>재무·운영</b><p>청구발행 · 청구금액 · 수금완료 · 미수금 · 완료업무 · 지연업무</p></div>' +
+      '</div>' +
+      '<p class="muted small">여러 시트(.xlsx)도 읽습니다. 부서 열(마케팅/영업/…)이 하나의 표에 있으면 부서별로 나눠서 봅니다.</p>' +
+      '<div class="modal-actions"><button class="btn primary" data-act="sample">먼저 예시로 확인</button><button class="btn ghost" data-act="modal-close">닫기</button></div>');
+  }
+
+  /* ------------------------------------------------------------- 커넥터 모달 */
+  function connectorOpen(id) {
+    var cat = ATC.connectors.byId(id);
+    if (!cat) return;
+    var inst = state.connectors[id] || ATC.connectors.instance(id);
+    var actId = inst.actionId;
+    var act = (cat.actions.filter(function (a) { return a.id === actId; })[0]) || cat.actions[0];
+    var body = '<h2>' + h(cat.name) + ' 연결</h2>' +
+      '<p class="modal-lead">' + h(cat.easy) + '</p>' +
+      (cat.note ? '<p class="conn-warn">' + h(cat.note) + '</p>' : '') +
+      '<div class="form-grid">' +
+      (cat.fields || []).map(function (f) {
+        var val = f.key === 'token' ? (inst.auth && inst.auth.token || '') : (inst.values && inst.values[f.key] || '');
+        if (f.key === 'username') val = inst.auth.username || '';
+        return '<div class="field"><label>' + h(f.label) + '</label><input data-conn-field="' + f.key + '" type="' + (f.key === 'token' ? 'password' : 'text') + '" value="' + h(val) + '" placeholder="' + h(f.placeholder || '') + '"></div>';
+      }).join('') +
+      '<div class="field"><label>동작</label><select data-conn-action>' + cat.actions.map(function (a) {
+        return '<option value="' + a.id + '"' + (a.id === actId ? ' selected' : '') + '>' + h(a.label) + '</option>';
+      }).join('') + '</select></div>' +
+      '</div>' +
+      '<label class="switch"><input type="checkbox" data-conn-policy ' + (inst.policy && inst.policy.readOnly ? 'checked' : '') + '> <span>안전장치: 읽기 전용 (쓰기 요청은 승인 카드를 거침)</span></label>' +
+      '<div class="modal-actions"><button class="btn primary" data-act="conn-test" data-v="' + id + '">연결 테스트 (읽기)</button>' +
+      '<button class="btn ghost" data-act="conn-send" data-v="' + id + '">결과 보내기 (쓰기)</button>' +
+      '<button class="btn ghost" data-act="conn-save" data-v="' + id + '">저장</button></div>' +
+      '<div id="connResult" class="conn-result"></div>';
+    modal(body);
+  }
+
+  function readConnForm() {
+    var fields = {};
+    document.querySelectorAll('[data-conn-field]').forEach(function (el) { fields[el.getAttribute('data-conn-field')] = el.value; });
+    var actEl = document.querySelector('[data-conn-action]');
+    var policyEl = document.querySelector('[data-conn-policy]');
+    return { fields: fields, actionId: actEl ? actEl.value : null, readOnly: policyEl ? policyEl.checked : true };
+  }
+
+  function saveConn(id) {
+    var f = readConnForm();
+    var inst = state.connectors[id] || ATC.connectors.instance(id);
+    if (f.fields.token !== undefined) inst.auth.token = f.fields.token;
+    if (f.fields.username !== undefined) inst.auth.username = f.fields.username;
+    Object.keys(f.fields).forEach(function (k) {
+      if (k === 'token' || k === 'username') return;
+      if (!inst.values) inst.values = {};
+      inst.values[k] = f.fields[k];
+    });
+    if (f.actionId) {
+      var fresh = ATC.connectors.instance(id, f.actionId);
+      inst.actionId = f.actionId; inst.method = fresh.method; inst.url = fresh.url; inst.body = fresh.body; inst.headers = fresh.headers; inst.external = fresh.external;
+    }
+    inst.policy = { readOnly: f.readOnly, allowDelete: false };
+    state.connectors[id] = inst;
+    save();
+    toast('연결 정보를 저장했어요 (이 브라우저에만).', 'ok');
+  }
+
+  function connVars() {
+    var m = state.metrics;
+    var b = state.brief;
+    var top = (state.gaps || []).filter(function (g) { return g.money; })[0];
+    var mail = state.mode === 'prompt' ? state.promptMail : O.mail(state);
+    return {
+      company: state.profile.company,
+      date: m ? m.meta.asOf : C.fmtDate(new Date()),
+      subject: mail ? mail.subject : '운영 점검',
+      body: mail ? mail.body : '',
+      text: b ? '[' + state.profile.company + '] ' + A.dateLabel(m.meta.asOf) + ' 운영 점검 — ' + b.verdictLine : '운영 점검',
+      to: state.profile.mailTo,
+      task: top ? top.title : '운영 점검 후속 조치',
+      note: b ? b.verdictLine : '',
+      owner: state.profile.salesLead,
+      due: A.replyDeadline(m ? m.meta.asOf : C.fmtDate(new Date()), 2),
+      projectKey: 'OPS',
+      project: '',
+      database: '',
+      raw: ATC.connectors.buildRawEmail(mail || { to: '', subject: '', body: '' })
+    };
+  }
+
+  async function connTest(id) {
+    saveConn(id);
+    var inst = state.connectors[id];
+    var out = document.getElementById('connResult');
+    if (out) out.innerHTML = '<p class="muted">연결하는 중…</p>';
+    var res = await ATC.connectors.execute(inst, connVars(), { mode: 'test' });
+    state.connLast = state.connLast || {};
+    state.connLast[id] = res;
+    if (out) out.innerHTML = connResultHtml(res);
+    toast(res.ok ? '연결 성공 — HTTP ' + res.status : '연결 실패 — ' + res.message, res.ok ? 'ok' : 'warn');
+  }
+
+  async function connSend(id) {
+    saveConn(id);
+    var inst = state.connectors[id];
+    var req = ATC.connectors.buildRequest(inst, connVars());
+    var g = ATC.connectors.guard(inst, req);
+    if (g.blocked) { toast(g.reason, 'warn'); return; }
+    if (g.needsApproval) {
+      approvalCard(req, inst, function () { doConnSend(id, true); });
+      return;
+    }
+    doConnSend(id, false);
+  }
+
+  async function doConnSend(id, approved) {
+    var inst = state.connectors[id];
+    var out = document.getElementById('connResult');
+    if (out) out.innerHTML = '<p class="muted">보내는 중…</p>';
+    var res = await ATC.connectors.execute(inst, connVars(), { approved: approved });
+    state.connLast = state.connLast || {};
+    state.connLast[id] = res;
+    if (out) out.innerHTML = connResultHtml(res);
+    log(res.ok ? 'ok' : 'warn', '커넥터 ' + inst.name + ' ' + (res.ok ? '전송 성공' : '실패: ' + res.message));
+    toast(res.ok ? '전송했습니다 — HTTP ' + res.status : res.message, res.ok ? 'ok' : 'warn');
+    if (res.ok) closeModal();
+    render();
+  }
+
+  function connResultHtml(res) {
+    return '<div class="result-box ' + (res.ok ? 'ok' : 'err') + '">' +
+      '<b>' + (res.ok ? '성공' : '실패') + '</b> <span>' + h(res.message || '') + '</span>' +
+      (res.status ? '<em>HTTP ' + res.status + ' · ' + res.ms + 'ms' + (res.attempts > 1 ? ' · ' + res.attempts + '회 시도' : '') + '</em>' : '') +
+      '<details><summary>요청 미리보기</summary><pre>' + h(res.request.method + ' ' + res.request.url + '\n\n' + (res.request.body || '')) + '</pre></details>' +
+      (res.response ? '<details><summary>응답</summary><pre>' + h(res.response.text || '') + '</pre></details>' : '') +
+      '</div>';
+  }
+
+  function approvalCard(req, inst, onApprove) {
+    modal('<h2>외부로 보낼까요?</h2>' +
+      '<p class="modal-lead">' + h(inst.name) + ' 에 아래 요청이 실제로 전송됩니다. 내용을 확인하고 허락해 주세요.</p>' +
+      '<dl class="approve-dl"><div><dt>대상</dt><dd>' + h(req.url) + '</dd></div>' +
+      '<div><dt>방식</dt><dd>' + h(req.method) + '</dd></div>' +
+      '<div><dt>인증</dt><dd>•••• (저장된 토큰 사용)</dd></div></dl>' +
+      (req.body ? '<pre class="approve-body">' + h(req.body) + '</pre>' : '') +
+      (req.missing.length ? '<p class="conn-warn">비어 있는 값: ' + h(req.missing.join(', ')) + '</p>' : '') +
+      '<div class="modal-actions"><button class="btn primary" data-act="approve-send">허락하고 보내기</button>' +
+      '<button class="btn ghost" data-act="modal-close">취소</button></div>');
+    state._onApprove = function () { closeModal(); onApprove(); };
+  }
+
+  /* ---------------------------------------------------------------- 이벤트 */
+  var handlers = {
+    'sample': function () { loadSample(); },
+    'run-again': function () { runAnalysis(); },
+    'reset': function () {
+      state.mode = 'data'; state.tables = []; state.metrics = null; state.deptReports = null;
+      state.gaps = []; state.proposals = []; state.brief = null; state.agents = [];
+      state.tasks = []; state.approvals = []; state.log = []; state.prompt = null; state.dataLabel = '';
+      render();
+    },
+    'go': function (el) { state.view = el.getAttribute('data-v'); render(); },
+    'goto-decision': function (el) {
+      state.view = 'decide'; render();
+      var gid = el.getAttribute('data-v');
+      var p = state.proposals.filter(function (x) { return x.gapId === gid; })[0];
+      if (p) {
+        var node = document.getElementById('dec-' + p.id);
+        if (node) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    },
+    'approve': function (el) { approve(el.getAttribute('data-p'), el.getAttribute('data-o')); },
+    'download': function (el) { download(el.getAttribute('data-v')); },
+    'doc-tab': function (el) { state.docTab = el.getAttribute('data-v'); render(); },
+    'sheet-tab': function (el) {
+      document.querySelectorAll('.sheet-tab').forEach(function (b) { b.classList.toggle('active', b === el); });
+      document.querySelectorAll('.sheet').forEach(function (s) { s.classList.toggle('active', s.getAttribute('data-sheet') === el.getAttribute('data-v')); });
+    },
+    'mail-copy': function () { var m = state.mode === 'prompt' ? state.promptMail : O.mail(state); copyText(m.body, '메일 본문을 복사했어요.'); },
+    'gmail': function () {
+      var m = state.mode === 'prompt' ? state.promptMail : O.mail(state);
+      var url = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(m.to || '') + '&su=' + encodeURIComponent(m.subject) + '&body=' + encodeURIComponent(m.body);
+      window.open(url, '_blank', 'noopener');
+      log('mail', 'Gmail 작성 창을 열었습니다 (발송은 사용자가 직접).');
+      render();
+    },
+    'mailto': function () {
+      var m = state.mode === 'prompt' ? state.promptMail : O.mail(state);
+      location.href = 'mailto:' + encodeURIComponent(m.to || '') + '?subject=' + encodeURIComponent(m.subject) + '&body=' + encodeURIComponent(m.body);
+      log('mail', '메일 앱으로 초안을 넘겼습니다.');
+    },
+    'goto-mail': function () { state.view = 'docs'; state.docTab = 'mail'; render(); },
+    'prompt-run': function () { const el = document.getElementById('promptInput'); runPrompt(el ? el.value : state.promptText); },
+    'ex-prompt': function (el) {
+      const input = document.getElementById('promptInput');
+      if (input) { input.value = el.getAttribute('data-v'); input.focus(); }
+      state.promptText = el.getAttribute('data-v');
+    },
+    'prompt-reset': function () { state.mode = 'data'; state.prompt = null; state.promptMail = null; render(); },
+    'xlsx-tip': function () { xlsxTip(); },
+    'modal-close': function () { closeModal(); },
+    'approve-send': function () { if (state._onApprove) state._onApprove(); },
+    'connector-open': function (el) { connectorOpen(el.getAttribute('data-v')); },
+    'conn-save': function (el) { saveConn(el.getAttribute('data-v')); },
+    'conn-test': function (el) { connTest(el.getAttribute('data-v')); },
+    'conn-send': function (el) { connSend(el.getAttribute('data-v')); },
+    'save-profile': function () {
+      document.querySelectorAll('[data-profile]').forEach(function (el) {
+        var k = el.getAttribute('data-profile');
+        state.profile[k] = el.type === 'number' ? Number(el.value) : el.value;
+      });
+      if (hasData()) runAnalysis();
+      save(); toast('회사 정보를 저장했어요.', 'ok');
+    },
+    'save-ai': function () {
+      document.querySelectorAll('[data-ai]').forEach(function (el) { state.settings[el.getAttribute('data-ai')] = el.value; });
+      save(); toast('AI 설정을 저장했어요.', 'ok');
+    },
+    'save-auto': function () {
+      document.querySelectorAll('[data-auto]').forEach(function (el) { state.settings[el.getAttribute('data-auto')] = el.value; });
+      save(); toast('자동 실행 시각을 저장했어요.', 'ok');
+    },
+    'ai-polish': async function () {
+      if (!state.settings.aiKey) { toast('고급 설정에서 AI 키를 먼저 넣어 주세요.', 'warn'); return; }
+      var model = buildModels().doc;
+      var src = (state.docEdits.lead || model.lead || '') + '\n\n' +
+        (model.sections || []).map(function (x, i) { return (i + 1) + '. ' + x.heading + ' — ' + (x.lead || ''); }).join('\n');
+      modal('<h2>AI로 문장을 다듬을까요?</h2>' +
+        '<p class="modal-lead">요약과 각 장의 첫 문장을 ' + h(state.settings.aiBase) + ' 로 보내 사람이 쓴 보고서 문체로 고칩니다. 회사 내부 문장이 외부로 나가는 점을 확인해 주세요.</p>' +
+        '<pre class="approve-body">' + h(C.truncate(src, 600)) + '</pre>' +
+        '<div class="modal-actions"><button class="btn primary" data-act="ai-polish-go">보내고 다듬기</button><button class="btn ghost" data-act="modal-close">취소</button></div>');
+    },
+    'ai-polish-go': async function () {
+      closeModal();
+      var model = buildModels().doc;
+      var src = (state.docEdits.lead || model.lead || '');
+      toast('문장을 다듬는 중…');
+      try {
+        var out = await ATC.style.polish(state.settings, src);
+        state.docEdits.lead = out;
+        log('ok', 'AI로 요약 문장을 다듬었습니다.');
+        toast('요약 문장을 다듬었습니다.', 'ok');
+        render();
+      } catch (e) {
+        showError('AI 호출에 실패했어요', e.message, [{ label: '고급 설정에서 키 확인', act: 'go', v: 'advanced' }]);
+      }
+    },
+    'ai-test': async function () {
+      var key = state.settings.aiKey;
+      if (!key) { toast('API 키를 먼저 넣어 주세요.', 'warn'); return; }
+      toast('연결을 확인하는 중…');
+      try {
+        var res = await fetch(state.settings.aiBase.replace(/\/$/, '') + '/models', { headers: { Authorization: 'Bearer ' + key } });
+        if (!res.ok) throw new Error('HTTP ' + res.status + ' — 키나 주소를 확인해 주세요.');
+        toast('AI 연결 성공', 'ok');
+      } catch (e) {
+        toast('AI 연결 실패: ' + (e.message || '네트워크/CORS'), 'warn');
+      }
+    },
+    'agent': function (el) {
+      var id = el.getAttribute('data-v');
+      var a = state.agents.filter(function (x) { return x.id === id; })[0];
+      if (!a) return;
+      var target = a.module === 1 ? 'dept' : a.module === 2 ? 'gaps' : 'decide';
+      modal('<h2>' + h(a.code) + ' · ' + h(a.name) + '</h2><p class="modal-lead">' + h(a.desc) + '</p>' +
+        '<p class="muted">현재 상태: ' + h(a.note) + '</p>' +
+        '<div class="modal-actions"><button class="btn primary" data-act="agent-go" data-v="' + target + '">관련 화면 열기</button><button class="btn ghost" data-act="modal-close">닫기</button></div>');
+    },
+    'agent-go': function (el) { closeModal(); state.view = el.getAttribute('data-v'); render(); }
+  };
+
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('[data-act]');
+    if (!el) return;
+    var act = el.getAttribute('data-act');
+    if (handlers[act]) {
+      ev.preventDefault();
+      handlers[act](el, ev);
+    }
+  });
+
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (el.hasAttribute && el.hasAttribute('data-edit')) {
+      state.docEdits[el.getAttribute('data-edit')] = el.textContent;
+    }
+  });
+  document.addEventListener('blur', function (ev) {
+    var el = ev.target;
+    if (el.hasAttribute && el.hasAttribute('data-edit')) {
+      state.docEdits[el.getAttribute('data-edit')] = el.textContent;
+      toast('수정 내용을 저장했어요. 내려받기에 반영됩니다.', 'ok');
+    }
+  }, true);
+
+  document.addEventListener('change', function (ev) {
+    if (ev.target.id === 'fileInput') handleFiles(ev.target.files);
+  });
+
+  document.addEventListener('dragover', function (ev) {
+    var drop = ev.target.closest('#drop');
+    if (drop) { ev.preventDefault(); drop.classList.add('over'); }
+  });
+  document.addEventListener('dragleave', function (ev) {
+    var drop = ev.target.closest('#drop');
+    if (drop) drop.classList.remove('over');
+  });
+  document.addEventListener('drop', function (ev) {
+    var drop = ev.target.closest('#drop');
+    if (drop) {
+      ev.preventDefault(); drop.classList.remove('over');
+      handleFiles(ev.dataTransfer.files);
+    }
+  });
+
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.addEventListener('click', function () {
+      state.view = t.getAttribute('data-view');
+      render();
+    });
+  });
+
+  document.getElementById('themeBtn').addEventListener('click', function () {
+    var cur = document.documentElement.getAttribute('data-theme');
+    var next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    save();
+  });
+
+  /* ---------------------------------------------------------------- 시작 */
+  load();
+  render();
+  window.ATC_APP = {
+    state: state,
+    run: runAnalysis,
+    loadSample: loadSample,
+    runPrompt: runPrompt,
+    handleFiles: handleFiles,
+    download: download,
+    approve: approve,
+    buildModels: buildModels,
+    exportBase64: function (kind) {
+      if (kind === 'mail') {
+        var m = state.mode === 'prompt' ? state.promptMail : O.mail(state);
+        var txt = m.subject + '\n\n' + m.body;
+        var bytes = new TextEncoder().encode(txt);
+        return { b64: ATC.zip.base64(bytes), size: bytes.length, name: O.fileName(state, 'mail') };
+      }
+      var built = O.build(state, kind);
+      return { b64: ATC.zip.base64(built.bytes), size: built.bytes.length, name: O.fileName(state, kind) };
+    },
+    mailData: function () { return state.mode === 'prompt' ? state.promptMail : O.mail(state); },
+    render: render,
+    parser: { classify: D.classify, readFiles: D.readFiles }
+  };
+})(window);

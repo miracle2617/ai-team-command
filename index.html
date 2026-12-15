@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src *; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta name="description" content="AI TEAM COMMAND — 12 AI 에이전트가 부서 보고를 쓰고, 부서끼리 숫자를 맞대고, 대표님이 고른 안을 문서·메일로 실행하는 전사 운영 점검 웹앱.">
+<meta name="theme-color" content="#0A0E14">
+<title>AI TEAM COMMAND · 12 AI 에이전트 전사 운영 점검</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="26" height="26">
+        <rect x="1" y="1" width="30" height="30" rx="8" fill="none" stroke="currentColor" stroke-opacity=".3"/>
+        <circle cx="10" cy="10" r="2.4" fill="currentColor"/>
+        <circle cx="22" cy="10" r="2.4" fill="currentColor" opacity=".55"/>
+        <circle cx="10" cy="22" r="2.4" fill="currentColor" opacity=".55"/>
+        <circle cx="22" cy="22" r="2.4" fill="currentColor" opacity=".8"/>
+        <path d="M12 10h8M10 12v8M22 12v8M12 22h8" stroke="currentColor" stroke-width="1.4" opacity=".55"/>
+      </svg>
+    </span>
+    <span class="brand-text">
+      <strong>AI TEAM COMMAND</strong>
+      <em>12 AI 에이전트 · 전사 운영 점검</em>
+    </span>
+  </div>
+  <div class="top-actions">
+    <span id="dataChip" class="chip">아직 데이터가 없어요</span>
+    <button id="themeBtn" class="icon-btn" title="밝게/어둡게" aria-label="테마 바꾸기">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+    </button>
+    <a class="icon-btn" href="https://github.com/miracle2617/ai-team-command" target="_blank" rel="noopener" title="GitHub 저장소" aria-label="GitHub 저장소">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7 1 .7 2v3c0 .3.2.6.7.5A10 10 0 0 0 12 2z" fill="currentColor"/></svg>
+    </a>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="화면 이동">
+  <button class="tab active" data-view="home"><span>①</span>오늘의 점검</button>
+  <button class="tab" data-view="dept"><span>②</span>부서 보고</button>
+  <button class="tab" data-view="gaps">숫자 대조</button>
+  <button class="tab" data-view="decide">해결안 선택</button>
+  <button class="tab" data-view="docs"><span>③</span>문서·메일 받기</button>
+  <button class="tab" data-view="advanced">고급 설정</button>
+</nav>
+
+<main id="main" tabindex="-1"></main>
+
+<div id="modalRoot"></div>
+<div id="toast" aria-live="polite"></div>
+
+<script src="js/core.js"></script>
+<script src="js/zip.js"></script>
+<script src="js/xlsx.js"></script>
+<script src="js/xlsx-read.js"></script>
+<script src="js/docx.js"></script>
+<script src="js/pptx.js"></script>
+<script src="js/dataset.js"></script>
+<script src="js/agents.js"></script>
+<script src="js/promptdoc.js"></script>
+<script src="js/connectors.js"></script>
+<script src="js/style.js"></script>
+<script src="js/office.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
