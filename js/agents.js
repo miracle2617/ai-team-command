@@ -683,41 +683,191 @@
   }
 
   /* ----------------------------------------------------------- 전체 실행 */
-  function run(tables, profile, opts) {
-    opts = opts || {};
-    var metrics = D.buildMetrics(tables);
-    var deptReports = buildDeptReports(metrics, profile);
-    var gaps = buildGaps(metrics, profile);
-    var proposals = buildProposals(gaps, metrics, profile);
-    var brief = buildBrief(metrics, deptReports, gaps, proposals);
+  /** 어떤 분석으로 갈지 — 4개 부서 데이터면 부서 점검, 아니면 범용 분석, 표가 없으면 문서 분석 */
+  function activeMode(metrics, tables, docs) {
+    var hit = false;
+    (D.DEPTS || []).forEach(function (d) {
+      var cov = (metrics[d] && metrics[d].coverage) || {};
+      Object.keys(cov).forEach(function (k) { if (cov[k]) hit = true; });
+    });
+    if (hit) return 'dept';
+    if (tables && tables.length) return 'generic';
+    if (docs && docs.length) return 'doc';
+    return 'empty';
+  }
 
-    /* 에이전트 상태 */
-    var agents = roster().map(function (a) {
-      var st = { state: 'idle', note: '대기' };
-      if (a.module === 1) {
-        var cov = metrics.meta.coverage[a.dept];
-        var rep = deptReports[a.dept];
-        var hasStuck = rep && rep.stuck && rep.stuck.length;
-        st = cov.have === 0
-          ? { state: 'blocked', note: '데이터 없음' }
-          : { state: hasStuck ? 'warn' : 'ok', note: hasStuck ? '이슈 ' + rep.stuck.length + '건' : '보고 완료' };
-      } else if (a.module === 2) {
-        if (a.id === 'jev') {
-          st = { state: gaps.length ? 'warn' : 'ok', note: gaps.length ? '갭 ' + gaps.length + '건' : '이상 없음' };
-        } else {
-          var mine = gaps.filter(function (g) { return g.agent === a.id; });
-          st = { state: mine.length ? 'warn' : 'ok', note: mine.length ? '갭 ' + mine.length + '건' : '이상 없음' };
+  function genericBrief(a, proposals) {
+    var stuck = a.insights.filter(function (x) { return x.severity !== 'low'; }).slice(0, 4);
+    var high = a.insights.filter(function (x) { return x.severity === 'high'; }).length;
+    return {
+      title: a.title,
+      date: a.asOf || '',
+      done: a.done.map(function (t) { return { text: t, dept: 'data' }; }),
+      stuck: stuck.map(function (x) { return { text: x.title, dept: 'insight', severity: x.severity }; }),
+      needsCall: proposals.map(function (p) { return { text: p.title, proposalId: p.id, dept: 'general', impact: '' }; }),
+      kpis: a.kpis,
+      verdict: high > 0 ? '주의' : (stuck.length ? '관찰' : '정상'),
+      verdictLine: '표 ' + C.fmtNum(a.rows) + '행 · ' + a.cols + '열을 열 이름 그대로 분석했습니다. ' +
+        (a.insights.length ? '확인이 필요한 점 ' + a.insights.length + '가지를 찾았고, 그중 ' + high + '가지는 오늘 결정이 필요합니다.' : '눈에 띄는 이상치는 없습니다.'),
+      counts: { done: a.done.length, stuck: stuck.length, call: proposals.length }
+    };
+  }
+
+  function docBrief(d) {
+    var photoOnly = d.images && d.images.length && !(d.paragraphs || []).length;
+    return {
+      title: d.title,
+      date: '',
+      done: d.done.map(function (t) { return { text: t, dept: 'doc' }; }),
+      stuck: d.insights.slice(0, 4).map(function (x) { return { text: x.title, dept: 'doc', severity: x.severity }; }),
+      needsCall: (d.plans || []).map(function (p) { return { text: p.title, proposalId: p.id, dept: 'doc', impact: '' }; }),
+      kpis: d.kpis,
+      verdict: photoOnly ? '사진' : '문서',
+      verdictLine: photoOnly
+        ? '사진 ' + d.images.length + '장을 문서로 만들었습니다. Word·PPT·Excel에 사진이 그대로 들어가고, 아래에 적은 메모가 설명으로 함께 실립니다.'
+        : '표가 없는 글 문서라서 집계 대신 요약으로 정리했습니다. ' + C.fmtNum(d.chars) + '자 · 문단 ' + d.paragraphs.length + '개 · 소제목 ' + d.sections.length + '개를 읽었습니다.',
+      counts: { done: d.done.length, stuck: d.insights.length, call: (d.plans || []).length }
+    };
+  }
+
+  function emptyBrief() {
+    return {
+      title: '아직 분석할 내용이 없습니다', done: [], stuck: [], needsCall: [],
+      kpis: [], verdict: '대기', verdictLine: '데이터를 넣으면 점검이 시작됩니다.', counts: { done: 0, stuck: 0, call: 0 }
+    };
+  }
+
+  /** 문서 모드의 A/B — 문서를 어떻게 쓸지 */
+  function docPlans(d, profile) {
+    var asOf = C.fmtDate(new Date());
+    var due = function (n) { return ATC.generic.bizDays(asOf, n); };
+    var out = [];
+    var first = d.sections[0];
+    out.push({
+      id: 'P1', dept: 'doc', owner: '담당', ownerName: profile.opsLead || '담당자',
+      title: '이 문서를 보고서로 다시 만들까요?',
+      problem: '표가 없는 글 문서입니다. 원문을 그대로 쓰는 대신 ' + (d.sections.length || 1) + '개 소제목으로 나눠 보고서 형식으로 정리할 수 있습니다.',
+      loss: null,
+      options: [
+        {
+          id: 'A', name: '요약 보고서로 재구성',
+          summary: '핵심 문장 ' + (d.summary.length || 0) + '개와 소제목 ' + (d.sections.length || 1) + '개를 살려 Word 보고서로 다시 씁니다.',
+          impact: { amount: null, label: 'Word·PPT 초안', calc: '문단 ' + d.paragraphs.length + '개' },
+          effort: '담당 1명 · 30분', when: 'D+1 (' + due(1) + ')', risk: '원문의 뉘앙스가 줄어들 수 있습니다.',
+          steps: [
+            { title: '핵심 문장·소제목 확인', owner: profile.opsLead || '담당자', dueDays: 1, priority: '보통' },
+            { title: 'Word 보고서로 다듬기', owner: profile.opsLead || '담당자', dueDays: 2, priority: '보통' }
+          ]
+        },
+        {
+          id: 'B', name: '원문 그대로 공유',
+          summary: '원문을 그대로 두고, 메일 본문에 3줄 요약만 붙여 공유합니다.',
+          impact: { amount: null, label: '메일 초안', calc: '요약 3줄' },
+          effort: '담당 1명 · 10분', when: 'D+1 (' + due(1) + ')', risk: '받는 사람이 원문을 끝까지 읽지 않을 수 있습니다.',
+          steps: [{ title: '3줄 요약 확인 후 메일 발송', owner: profile.opsLead || '담당자', dueDays: 1, priority: '보통' }]
         }
-      } else {
-        st = { state: proposals.length ? 'ready' : 'idle', note: proposals.length ? '결정 ' + proposals.length + '건 대기' : '대기' };
-      }
+      ],
+      recommend: 'A',
+      reason: '문서가 길수록 요약이 먼저입니다. A로 보고서를 만들고, 공유는 메일로 하면 됩니다.'
+    });
+    return out;
+  }
+
+  var ANALYST_ROSTER = [
+    { id: 'structure', code: 'DATA-1', name: '표 구조 분석', role: '분석 담당', module: 1, desc: '올린 표의 열 이름과 형식(글자·숫자·날짜)을 그대로 읽어 업무 구조를 파악합니다.' },
+    { id: 'group', code: 'DATA-2', name: '항목 집계', role: '분석 담당', module: 1, desc: '기준 열별로 합계·평균·비중을 계산하고 순위를 매깁니다.' },
+    { id: 'quality', code: 'DATA-3', name: '데이터 품질', role: '분석 담당', module: 1, desc: '이상치·빈 칸·음수·중복 행을 찾아냅니다.' },
+    { id: 'insight', code: 'DATA-4', name: '개선안 도출', role: '분석 담당', module: 1, desc: '찾은 문제를 A/B 두 가지 실행안으로 바꿉니다.' },
+    { id: 'jev', code: 'JEV', name: '총괄 검토', role: '총괄', module: 2, lead: true, desc: '분석 결과를 한 장으로 정리해 오늘 결정할 것을 남깁니다.' },
+    { id: 'docs', code: 'EXE-1', name: '문서 에이전트', role: '실행', module: 3, exec: 'docs', desc: '분석 결과를 Word·Excel·PowerPoint 산출물로 만듭니다.' },
+    { id: 'mail', code: 'EXE-2', name: '메일 에이전트', role: '실행', module: 3, exec: 'mail', desc: '결론 우선 한국어 업무 메일 초안을 씁니다.' },
+    { id: 'crm', code: 'EXE-3', name: '태스크보드', role: '실행', module: 3, exec: 'crm', desc: '담당·마감일이 붙은 실행 과제를 만듭니다.' }
+  ];
+
+  function agentsFor(mode, metrics, out) {
+    if (mode === 'dept') {
+      return roster().map(function (a) {
+        var st = { state: 'idle', note: '대기' };
+        if (a.module === 1) {
+          var cov = metrics.meta.coverage[a.dept];
+          var rep = out.deptReports[a.dept];
+          var hasStuck = rep && rep.stuck && rep.stuck.length;
+          st = cov.have === 0
+            ? { state: 'blocked', note: '데이터 없음' }
+            : { state: hasStuck ? 'warn' : 'ok', note: hasStuck ? '이슈 ' + rep.stuck.length + '건' : '보고 완료' };
+        } else if (a.module === 2) {
+          if (a.id === 'jev') st = { state: out.gaps.length ? 'warn' : 'ok', note: out.gaps.length ? '갭 ' + out.gaps.length + '건' : '이상 없음' };
+          else {
+            var mine = out.gaps.filter(function (g) { return g.agent === a.id; });
+            st = { state: mine.length ? 'warn' : 'ok', note: mine.length ? '갭 ' + mine.length + '건' : '이상 없음' };
+          }
+        } else {
+          st = { state: out.proposals.length ? 'ready' : 'idle', note: out.proposals.length ? '결정 ' + out.proposals.length + '건 대기' : '대기' };
+        }
+        return Object.assign({}, a, st);
+      });
+    }
+
+    var g = out.generic, d = out.doc;
+    var main = g ? g.main : null;
+    var numCols = main ? main.columns.filter(function (c) { return c.type === 'number' && !c.isId; }).length : 0;
+    var notes = {
+      structure: main ? main.columns.length + '열 · ' + (main.rowCount || 0) + '행' : (d ? '문단 ' + d.paragraphs.length + '개' : '—'),
+      group: g && g.dim ? '「' + g.dim.name + '」 ' + (g.group ? g.group.rows.length : 0) + '가지' : (d ? '소제목 ' + d.sections.length + '개' : '—'),
+      quality: g ? (g.insights.filter(function (x) { return ['outlier', 'missing', 'negative', 'duplicate'].indexOf(x.kind) >= 0; }).length + '가지 확인') : (d ? '확인 문장 ' + (d.actionLines || []).length + '개' : '—'),
+      insight: out.proposals.length + '건 개선안'
+    };
+    return ANALYST_ROSTER.map(function (a) {
+      var st = { state: 'ok', note: notes[a.id] || '완료' };
+      if (a.module === 3) st = { state: out.proposals.length ? 'ready' : 'ok', note: out.proposals.length ? '결정 ' + out.proposals.length + '건 대기' : '문서 준비됨' };
+      if (a.id === 'quality' && g && g.insights.filter(function (x) { return x.severity === 'high'; }).length) st = { state: 'warn', note: notes.quality };
+      if (a.id === 'jev') st = { state: g && g.insights.some(function (x) { return x.severity === 'high'; }) ? 'warn' : 'ok', note: out.proposals.length ? '결정 ' + out.proposals.length + '건' : '이상 없음' };
       return Object.assign({}, a, st);
     });
+  }
 
-    return {
-      metrics: metrics, deptReports: deptReports, gaps: gaps, proposals: proposals, brief: brief, agents: agents,
-      runAt: new Date()
-    };
+  function run(tables, profile, opts) {
+    opts = opts || {};
+    var metrics = D.buildMetrics(tables || []);
+    var mode = opts.mode || activeMode(metrics, tables || [], (opts.docs && opts.docs.length) ? opts.docs : (opts.images || []));
+    var out = { metrics: metrics, mode: mode, deptReports: {}, gaps: [], proposals: [], generic: null, doc: null };
+
+    if (mode === 'generic') {
+      var g = ATC.generic.analyze(tables || []);
+      if (g) {
+        out.generic = g;
+        g.asOf = metrics.meta.asOf;
+        out.proposals = ATC.generic.proposalsOf(g, profile, metrics.meta.asOf);
+        out.brief = genericBrief(g, out.proposals);
+      } else mode = (opts.docs && opts.docs.length) ? 'doc' : 'empty';
+    }
+
+    if (mode === 'doc') {
+      var d = ATC.docAnalysis.analyze(opts.docs || []);
+      if (!d && opts.images && opts.images.length) d = ATC.docAnalysis.analyzeImages(opts.images);
+      if (d) {
+        out.doc = d;
+        d.plans = docPlans(d, profile);
+        out.proposals = d.plans;
+        out.brief = docBrief(d);
+      } else { out.brief = emptyBrief(); mode = 'empty'; }
+    }
+
+    if (mode === 'dept') {
+      out.deptReports = buildDeptReports(metrics, profile);
+      out.gaps = buildGaps(metrics, profile);
+      out.proposals = buildProposals(out.gaps, metrics, profile);
+      out.brief = buildBrief(metrics, out.deptReports, out.gaps, out.proposals);
+    }
+
+    metrics.meta.mode = mode;
+    if (mode === 'generic' && out.generic) {
+      metrics.meta.genericRows = out.generic.rows;
+      metrics.meta.genericCols = out.generic.cols;
+    }
+    out.agents = agentsFor(mode === 'empty' ? 'generic' : mode, metrics, out);
+    out.runAt = new Date();
+    return out;
   }
 
   ATC.agents = {
@@ -733,6 +883,10 @@
     buildGaps: buildGaps,
     buildProposals: buildProposals,
     buildBrief: buildBrief,
-    buildDeptReports: buildDeptReports
+    buildDeptReports: buildDeptReports,
+    activeMode: activeMode,
+    genericBrief: genericBrief,
+    docBrief: docBrief,
+    agentsFor: agentsFor
   };
 })(window);

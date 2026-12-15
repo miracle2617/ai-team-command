@@ -949,3 +949,14 @@ tr:last-child td { border-bottom: 0; }
   .grid-table th, .grid-table td { padding: 5px 7px; font-size: 11px; }
   .mini-charts { grid-template-columns: 1fr; }
 }
+
+
+/* ---------------------------------------------------------------- 사진 */
+.photo-box { margin: 10px 0 4px; padding: 10px; border: 1px solid var(--line, #26303d); border-radius: 12px; background: var(--card-2, rgba(255,255,255,.02)); }
+.photo-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; margin-bottom: 8px; }
+.photo-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+.photo-thumb { position: relative; margin: 0; flex: 0 0 auto; width: 92px; }
+.photo-thumb img { width: 92px; height: 68px; object-fit: cover; border-radius: 8px; display: block; border: 1px solid rgba(255,255,255,.08); }
+.photo-thumb figcaption { font-size: 10px; opacity: .6; text-align: center; margin-top: 2px; }
+.photo-x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: #111827; color: #fff; font-size: 13px; line-height: 1; cursor: pointer; }
+.photo-box .prompt-input { margin-top: 8px; width: 100%; }

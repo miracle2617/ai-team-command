@@ -1,0 +1,249 @@
+/* ==========================================================================
+   AI TEAM COMMAND · file-read.js
+   업로드 파일 읽기 — 인코딩 자동 판별 + .docx 문서 읽기 + 파일 종류 판별
+   · 한국 Excel/ERP 가 저장한 EUC-KR(CP949) CSV 도 한글이 깨지지 않는다
+   · UTF-8 BOM / UTF-16LE·BE / EUC-KR 자동 판별
+   · .docx 는 ZIP 안 word/document.xml 에서 문단·표를 순서대로 뽑는다
+   ========================================================================== */
+(function (global) {
+  'use strict';
+  var ATC = (global.ATC = global.ATC || {});
+  var C = ATC.core;
+
+  function toBytes(buf) {
+    if (buf instanceof Uint8Array) return buf;
+    if (buf instanceof ArrayBuffer) return new Uint8Array(buf);
+    if (buf && buf.buffer) return new Uint8Array(buf.buffer, buf.byteOffset || 0, buf.byteLength || 0);
+    return new Uint8Array(0);
+  }
+
+  function decodeWith(bytes, label) {
+    try { return new TextDecoder(label).decode(bytes); } catch (e) { return null; }
+  }
+
+  function countBad(s) {
+    var n = 0;
+    for (var i = 0; i < s.length; i++) if (s.charCodeAt(i) === 0xfffd) n += 1;
+    return n;
+  }
+
+  /**
+   * 바이트 → 글자. BOM 우선, 없으면 UTF-8 로 읽고 깨짐 문자()가 있으면 EUC-KR 로 다시 읽는다.
+   * @returns {{text:string, encoding:string, replaced:number}}
+   */
+  function decodeText(buf) {
+    var bytes = toBytes(buf);
+    if (!bytes.length) return { text: '', encoding: '빈 파일', replaced: 0 };
+
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      return { text: decodeWith(bytes.subarray(3), 'utf-8') || '', encoding: 'UTF-8 (BOM)', replaced: 0 };
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+      var le = decodeWith(bytes.subarray(2), 'utf-16le');
+      if (le !== null) return { text: le, encoding: 'UTF-16LE', replaced: countBad(le) };
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+      var be = decodeWith(bytes.subarray(2), 'utf-16be');
+      if (be !== null) return { text: be, encoding: 'UTF-16BE', replaced: countBad(be) };
+    }
+
+    var utf8 = decodeWith(bytes, 'utf-8') || '';
+    var bad = countBad(utf8);
+    if (bad === 0) return { text: utf8, encoding: 'UTF-8', replaced: 0 };
+
+    /* 깨짐이 있으면 한국어 레거시 인코딩으로 다시 읽는다 (euc-kr 라벨이 CP949 를 포함한다) */
+    var euckr = decodeWith(bytes, 'euc-kr');
+    if (euckr !== null) {
+      var badKr = countBad(euckr);
+      if (badKr < bad) return { text: euckr, encoding: 'EUC-KR/CP949', replaced: badKr };
+    }
+    /* 한글 코드가 아예 없는 경우(중국어 GB18030 등) 마지막 시도 */
+    var gb = decodeWith(bytes, 'gb18030');
+    if (gb !== null && countBad(gb) < bad) return { text: gb, encoding: 'GB18030', replaced: countBad(gb) };
+    return { text: euckr !== null && countBad(euckr) <= bad ? euckr : utf8, encoding: 'EUC-KR/CP949', replaced: Math.min(bad, euckr === null ? bad : countBad(euckr)) };
+  }
+
+  function isZip(bytes) {
+    return bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07);
+  }
+
+  function looksBinary(bytes) {
+    var n = Math.min(bytes.length, 2048);
+    var nul = 0;
+    for (var i = 0; i < n; i++) if (bytes[i] === 0) nul += 1;
+    return nul > n * 0.1;
+  }
+
+  /* --------------------------------------------------------------- .docx */
+  function paraText(el) {
+    var out = '';
+    (function walk(node) {
+      var kids = node.childNodes || [];
+      for (var i = 0; i < kids.length; i++) {
+        var k = kids[i];
+        if (k.nodeType !== 1) continue;
+        var ln = ATC.xlsxRead.localName(k);
+        if (ln === 'del' || ln === 'instrText') continue;      /* 변경 추적 삭제분·필드 코드 제외 */
+        if (ln === 't') { out += k.textContent; continue; }
+        if (ln === 'tab') { out += '\t'; continue; }
+        if (ln === 'br' || ln === 'cr') { out += '\n'; continue; }
+        walk(k);
+      }
+    })(el);
+    return out.replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').trim();
+  }
+
+  function headingLevel(p) {
+    var pPr = ATC.xlsxRead.childrenNamed(p, 'pPr')[0];
+    if (!pPr) return 0;
+    var st = ATC.xlsxRead.childrenNamed(pPr, 'pStyle')[0];
+    var val = st ? String(ATC.xlsxRead.attr(st, 'val') || '') : '';
+    var m = val.match(/^(?:heading|Heading|제목)\s*([1-6])$/) || val.match(/^([1-6])$/);
+    if (m) return Number(m[1]);
+    if (/title|Title$/.test(val)) return 1;
+    return 0;
+  }
+
+  function docxTable(el) {
+    var trs = ATC.xlsxRead.childrenNamed(el, 'tr');
+    var matrix = [];
+    trs.forEach(function (tr) {
+      var cells = ATC.xlsxRead.childrenNamed(tr, 'tc');
+      var row = cells.map(function (tc) {
+        var ps = ATC.xlsxRead.childrenNamed(tc, 'p');
+        var txt = ps.map(paraText).filter(function (s) { return s !== ''; }).join(' ');
+        if (!txt) {
+          /* 표 안에 또 다른 표가 있는 경우 */
+          var inner = ATC.xlsxRead.childrenNamed(tc, 'tbl')[0];
+          if (inner) {
+            var sub = docxTable(inner);
+            txt = sub.headers.concat(sub.rows.map(function (r) { return r.join(' '); })).join(' ');
+          }
+        }
+        return txt;
+      });
+      if (row.some(function (x) { return String(x).trim() !== ''; })) matrix.push(row);
+    });
+    if (!matrix.length) return null;
+    var headIdx = C.pickHeaderRow(matrix, 3);
+    var headers = matrix[headIdx].map(function (x, i) { return String(x).trim() || ('열' + (i + 1)); });
+    var width = headers.length;
+    var body = matrix.slice(headIdx + 1).map(function (r) {
+      var out = [];
+      for (var i = 0; i < width; i++) out.push(r[i] === undefined ? '' : r[i]);
+      return out;
+    });
+    return { headers: headers, rows: body, title: headIdx > 0 ? matrix.slice(0, headIdx).map(function (r) { return r.join(' '); }).join(' ') : '' };
+  }
+
+  /**
+   * .docx ArrayBuffer → {blocks, tables, text, paragraphs}
+   * blocks 는 문서 순서(문단·표)를 유지한다.
+   */
+  async function readDocx(buffer) {
+    var files = await ATC.xlsxRead.unzip(buffer);
+    var part = ATC.xlsxRead.fileOf(files, 'word/document.xml');
+    if (!part) throw new Error('.docx 안에서 document.xml 을 찾지 못했습니다. Word 문서가 맞는지 확인해 주세요.');
+    var doc = ATC.xlsxRead.parseXmlLoose(ATC.xlsxRead.text(part));
+    var body = doc.documentElement;
+    var blocks = [], tables = [];
+
+    (function walk(node) {
+      var kids = node.childNodes || [];
+      for (var i = 0; i < kids.length; i++) {
+        var el = kids[i];
+        if (el.nodeType !== 1) continue;
+        var ln = ATC.xlsxRead.localName(el);
+        if (ln === 'tbl') {
+          var t = docxTable(el);
+          if (t && t.rows.length) {
+            var table = { name: '표 ' + (tables.length + 1), headers: t.headers, rows: t.rows, title: t.title };
+            tables.push(table);
+            blocks.push({ type: 'table', table: table });
+          } else if (t) {
+            blocks.push({ type: 'p', text: t.headers.join(' ') });
+          }
+          continue;
+        }
+        if (ln === 'p') {
+          var txt = paraText(el);
+          if (txt) blocks.push({ type: 'p', text: txt, level: headingLevel(el) });
+          continue;
+        }
+        if (ln === 'del' || ln === 'sectPr' || ln === 'footnoteReference') continue;
+        walk(el);
+      }
+    })(body);
+
+    /* 스타일이 없는 문서도 소제목을 찾을 수 있게: 1~30자 한 줄 + 뒤에 문단 */
+    var paragraphs = blocks.filter(function (b) { return b.type === 'p'; });
+    if (!paragraphs.some(function (p) { return p.level; })) {
+      paragraphs.forEach(function (p, i) {
+        var t = p.text;
+        if (t.length <= 30 && !/[.。!?]$/.test(t) && i + 1 < paragraphs.length && !paragraphs[i + 1].level) {
+          if (i === 0 || /^\d+[.)]/.test(t) || /^(Ⅰ|Ⅱ|Ⅲ|Ⅳ|Ⅴ|[가-힣]\s?\.)/.test(t)) p.level = 2;
+        }
+      });
+    }
+
+    var textAll = blocks.map(function (b) { return b.type === 'table' ? b.table.rows.map(function (r) { return r.join('\t'); }).join('\n') : b.text; }).join('\n');
+    return { blocks: blocks, tables: tables, paragraphs: paragraphs, text: textAll, kind: 'docx' };
+  }
+
+  /* ------------------------------------------------------------ 텍스트 문서 */
+  function textDoc(name, rawText) {
+    var t = String(rawText || '').replace(/\r\n?/g, '\n');
+    var lines = t.split('\n');
+    var blocks = [];
+    var buf = [];
+    var inTable = false;
+
+    function flush() {
+      if (!buf.length) return;
+      var joined = buf.join('\n').trim();
+      if (joined) blocks.push({ type: 'p', text: joined });
+      buf = [];
+    }
+
+    lines.forEach(function (line) {
+      var isTableLine = /\|/.test(line) && /^\s*\|?/.test(line);
+      var isMdBorder = /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(line);
+      if (isTableLine) {
+        if (!inTable) { flush(); inTable = true; }
+        return;
+      }
+      if (inTable) { inTable = false; }
+      var m = line.match(/^(#{1,6})\s+(.*)$/);
+      var numbered = line.match(/^(\d+)[.)]\s+\S/);
+      if (m) { flush(); blocks.push({ type: 'p', text: m[2].trim(), level: m[1].length }); return; }
+      if (/^\s*([-*•·]|\d+[.)])\s+/.test(line)) {
+        flush();
+        blocks.push({ type: 'p', text: line.replace(/^\s*([-*•·]|\d+[.)])\s+/, ''), bullet: true });
+        return;
+      }
+      if (!line.trim()) { flush(); if (blocks.length && blocks[blocks.length - 1].type !== 'br') blocks.push({ type: 'br' }); return; }
+      buf.push(line);
+      if (numbered && buf.length === 1) { /* 번호 소제목도 문단으로 유지 */ }
+    });
+    flush();
+
+    var paragraphs = blocks.filter(function (b) { return b.type === 'p'; });
+    /* 소제목 추정: 짧은 한 줄 뒤에 긴 문단이 오는 경우 */
+    paragraphs.forEach(function (p, i) {
+      if (p.level || p.bullet) return;
+      var next = paragraphs[i + 1];
+      if (p.text.length <= 30 && !/[.。!?]$/.test(p.text) && next && next.text.length > p.text.length * 2) p.level = 2;
+    });
+
+    return { blocks: blocks, tables: [], paragraphs: paragraphs, text: t, kind: 'text', name: name };
+  }
+
+  ATC.fileRead = {
+    decodeText: decodeText,
+    readDocx: readDocx,
+    textDoc: textDoc,
+    isZip: isZip,
+    looksBinary: looksBinary,
+    toBytes: toBytes
+  };
+})(window);

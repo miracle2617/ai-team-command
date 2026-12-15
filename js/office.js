@@ -235,6 +235,18 @@
       title: '1페이지 경영 브리핑 · ' + base(state).dateIso,
       sheets: sheets.map(function (s) { return { name: s.name, blocks: s.blocks }; })
     };
+    var imgs = imagesOf(state);
+    if (imgs.length) {
+      var pIdx = sheets.length;
+      wb.sheets.push({ name: '사진', blocks: [
+        { t: 'title', text: '첨부 사진' },
+        { t: 'sub', text: (state.photoNote || '') || ('올린 사진 ' + imgs.length + '장') },
+        { t: 'space', h: 1 }
+      ] });
+      wb.pictures = imgs.slice(0, 6).map(function (img, i) {
+        return { sheetIndex: pIdx, name: img.name, bytes: img.bytes, ext: img.ext, anchor: { from: { col: 0, row: 4 + i * 21 }, to: { col: 6, row: 23 + i * 21 } } };
+      });
+    }
     if (gaps.length) {
       wb.charts = [{
         sheetIndex: 2,
@@ -418,6 +430,9 @@
 
   /* ---------------------------------------------------------------- 메일 */
   function mail(state) {
+    var mode = state.analysisMode || 'dept';
+    if (mode === 'generic' && state.generic) return genericMail(state);
+    if (mode === 'doc' && state.doc) return docMail(state);
     return A.mailDraft(state);
   }
 
@@ -426,29 +441,78 @@
     return ATC.zip.base64(bytes);
   }
 
+  /** 분석 종류에 맞는 문서 모델 묶음 — 없으면 null (부서 점검 기본 경로) */
+  function bundleFor(state) {
+    var mode = state.analysisMode || 'dept';
+    var imgs = (state.images || []).length;
+    if (mode === 'generic' && state.generic) {
+      return {
+        title: state.generic.title,
+        workbook: genericExcelSheets(state),
+        docModel: genericDocModel(state),
+        pptModel: genericPptModel(state),
+        mail: genericMail(state)
+      };
+    }
+    if (mode === 'doc' && state.doc) {
+      var onlyPhotos = !(state.doc.paragraphs || []).length && !(state.doc.text || '').trim();
+      if (onlyPhotos && imgs) {
+        return { title: '사진 ' + imgs + '장', workbook: photoExcel(state), docModel: photoDocModel(state), pptModel: photoPptModel(state), mail: docMail(state) };
+      }
+      return { title: state.doc.title, workbook: docExcelSheets(state), docModel: docDocModel(state), pptModel: docPptModel(state), mail: docMail(state) };
+    }
+    if (imgs && !state.tables.length) {
+      return { title: '사진 ' + imgs + '장', workbook: photoExcel(state), docModel: photoDocModel(state), pptModel: photoPptModel(state), mail: docMail(state) };
+    }
+    return {
+      title: '전사 운영 점검',
+      workbook: null,
+      docModel: withPhotos(docModel(state), state),
+      pptModel: withPhotos(pptModel(state), state),
+      mail: A.mailDraft(state)
+    };
+  }
+
   function build(state, kind) {
     var prompt = state.mode === 'prompt';
+    var bundle = prompt ? null : bundleFor(state);
     if (kind === 'xlsx') {
       var promptXlsx;
-      if (prompt && state.prompt.excelPlan) {
-        var plan = state.prompt.excelPlan;
-        promptXlsx = ATC.xlsx.build({ title: plan.title, sheets: plan.sheets, charts: plan.charts, pivots: plan.pivots });
-      } else if (prompt) {
-        promptXlsx = ATC.xlsx.build({ title: state.prompt.title, sheets: promptExcelSheets(state) });
+      if (prompt) {
+        if (state.prompt.excelPlan) {
+          var plan = state.prompt.excelPlan;
+          promptXlsx = ATC.xlsx.build({ title: plan.title, sheets: plan.sheets, charts: plan.charts, pivots: plan.pivots });
+        } else {
+          promptXlsx = ATC.xlsx.build({ title: state.prompt.title, sheets: promptExcelSheets(state) });
+        }
       }
-      return { bytes: prompt ? promptXlsx : xlsx(state), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx', label: 'Excel' };
+      var bytes = prompt ? promptXlsx : (bundle && bundle.workbook
+        ? ATC.xlsx.build({ title: bundle.title, sheets: bundle.workbook.sheets, charts: bundle.workbook.charts, pictures: bundle.workbook.pictures, pivots: bundle.workbook.pivots })
+        : xlsx(state));
+      return { bytes: bytes, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx', label: 'Excel' };
     }
-    if (kind === 'docx') return { bytes: prompt ? ATC.docx.build(promptDocModel(state)) : docx(state), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx', label: 'Word' };
-    if (kind === 'pptx') return { bytes: prompt ? ATC.pptx.build(promptPptModel(state), pptDesignOf(state)) : pptx(state), mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx', label: 'PowerPoint' };
+    if (kind === 'docx') {
+      var docM = prompt ? withPhotos(promptDocModel(state), state) : (bundle ? bundle.docModel : docModel(state));
+      return { bytes: ATC.docx.build(docM), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx', label: 'Word' };
+    }
+    if (kind === 'pptx') {
+      var pptM = prompt ? withPhotos(promptPptModel(state), state) : (bundle ? bundle.pptModel : pptModel(state));
+      return { bytes: ATC.pptx.build(pptM, pptDesignOf(state)), mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx', label: 'PowerPoint' };
+    }
     return null;
   }
 
   function fileName(state, kind) {
     var d = (state.metrics && state.metrics.meta.asOf) || C.fmtDate(new Date());
     var company = (state.profile.company || '전사').replace(/\s+/g, '');
+    var mode = state.analysisMode || 'dept';
+    var genericTitle = mode === 'generic' && state.generic ? state.generic.title
+      : (mode === 'doc' && state.doc ? state.doc.title : (state.images && state.images.length ? '사진' + state.images.length + "장" : ''));
     var baseName = state.mode === 'prompt'
       ? company + '_' + String(state.prompt.title).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) + '_' + d.replace(/-/g, '')
-      : company + '_운영점검_' + d.replace(/-/g, '');
+      : (genericTitle
+        ? company + '_' + String(genericTitle).replace(/[\\/:*?"<>|\s「」『』]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) + '_' + d.replace(/-/g, '')
+        : company + '_운영점검_' + d.replace(/-/g, ''));
     if (kind === 'mail') return baseName + '_메일초안.txt';
     return baseName + '.' + kind;
   }
@@ -817,6 +881,807 @@
     };
   }
 
+  /* ======================================================================
+     범용 분석(모든 업무) · 문서 요약 · 사진 — Word · Excel · PPT · 메일
+     올라온 파일의 실제 열 이름과 용어를 그대로 쓴다. 부서 틀에 맞추지 않는다.
+     ====================================================================== */
+  function imagesOf(state) {
+    var note = (state.photoNote || '').trim();
+    return (state.images || []).map(function (img, i) {
+      return Object.assign({}, img, { caption: i === 0 ? note : (img.caption || '') });
+    });
+  }
+
+  function withPhotos(model, state) {
+    if (!model) return model;
+    var imgs = imagesOf(state);
+    if (imgs.length) {
+      model.images = imgs;
+      model.photoNote = (state.photoNote || '').trim();
+    }
+    return model;
+  }
+
+  var TYPE_LABEL = { text: '글자', number: '숫자', date: '날짜' };
+
+  function fmtCellNum(v) {
+    if (v === null || v === undefined || v === '') return '—';
+    if (typeof v !== 'number' || !isFinite(v)) return String(v);
+    return Math.abs(v) >= 100000 ? C.fmtCompact(v) : C.fmtNum(v, Math.abs(v) % 1 ? 1 : 0);
+  }
+
+  function genericBase(state) {
+    var g = state.generic || {};
+    var today = (state.metrics && state.metrics.meta && state.metrics.meta.asOf) || C.fmtDate(new Date());
+    return {
+      g: g,
+      company: state.profile.company || '',
+      dateIso: today,
+      dateLong: C.fmtKoreanDate(new Date(today + 'T09:00:00')),
+      sourceLabel: state.dataLabel || (g.main ? g.main.name : '업로드 파일'),
+      author: state.profile.author || ''
+    };
+  }
+
+  function genericDocModel(state) {
+    var b = genericBase(state), g = b.g;
+    if (!g) return null;
+    var dim = g.dim ? g.dim.name : '항목';
+    var measures = g.measures || [];
+    var m0 = measures[0];
+    var main = g.main || { columns: [], headers: [], rowCount: 0 };
+
+    var colRows = main.columns.slice(0, 14).map(function (c) {
+      return [c.name, TYPE_LABEL[c.type] || c.type, C.fmtNum(c.count),
+        c.type === 'number' ? fmtCellNum(c.sum) + ' / ' + fmtCellNum(c.avg) : (c.top ? '최다 ' + c.top.value : '—'),
+        c.missing ? C.fmtNum(c.missing) : '0'];
+    });
+
+    var groupRows = (g.group ? g.group.rows : []).slice(0, 12).map(function (r) {
+      var row = [r.name];
+      measures.forEach(function (m) { row.push(fmtCellNum(r.sums[m.name])); });
+      row.push(C.fmtPct(r.share || 0, 1));
+      row.push(C.fmtNum(r.count));
+      return row;
+    });
+
+    var insightRows = g.insights.map(function (x) {
+      return [x.short || x.title, x.title, x.evidence && x.evidence[0] ? x.evidence[0].text : ''];
+    });
+
+    var sections = [{
+      heading: '데이터 개요 — ' + (g.main ? g.main.name : ''),
+      lead: '표 ' + g.profiles.length + '개 · ' + C.fmtNum(g.rows) + '행을 읽었습니다. 열 이름은 파일에 적힌 그대로입니다.',
+      table: {
+        cols: ['열 이름', '형식', '값', m0 ? '합계 / 평균' : '대표 값', '빈 칸'],
+        rows: colRows,
+        weights: [3.2, 1.2, 1.2, 2.6, 1.1],
+        aligns: ['left', 'left', 'right', 'right', 'right'],
+        size: 8.5
+      },
+      note: '자료: ' + b.sourceLabel + ' · 기준일 ' + b.dateIso
+    }];
+
+    if (g.dim && g.group && groupRows.length) {
+      sections.push({
+        heading: '「' + dim + '」별 ' + measures.map(function (m) { return '「' + m.name + '」'; }).join('·') + ' 집계',
+        lead: '「' + dim + '」 ' + g.group.rows.length + '가지로 나눠 합계와 비중을 계산했습니다. 1위는 「' + g.group.rows[0].name + '」입니다.',
+        table: {
+          cols: [dim].concat(measures.map(function (m) { return m.name + ' 합계'; })).concat(['비중', '건수']),
+          rows: groupRows,
+          weights: [2.2].concat(measures.map(function () { return 2; })).concat([1.2, 1]),
+          aligns: ['left'].concat(measures.map(function () { return 'right'; })).concat(['right', 'right']),
+          size: 8.5
+        },
+        note: '비중 = 해당 ' + dim + ' 합계 ÷ 전체 합계'
+      });
+    }
+
+    if (g.trend && g.trend.series.length > 1) {
+      var rows = g.trend.series.slice(-12).map(function (x) { return [x.label, fmtCellNum(x.value)]; });
+      sections.push({
+        heading: '「' + g.dateCol.name + '」별 추이',
+        lead: '가장 최근 구간은 「' + g.trend.latest.label + '」 ' + fmtCellNum(g.trend.latest.value) + '입니다.',
+        table: { cols: [g.dateCol.name, m0 ? m0.name + ' 합계' : '합계'], rows: rows, weights: [2, 2], aligns: ['left', 'right'], size: 8.5 },
+        note: '합계 기준 · 값이 없는 구간은 표시하지 않았습니다'
+      });
+    }
+
+    sections.push({
+      heading: '확인할 점',
+      lead: g.insights.length ? '표에서 찾은 점 ' + g.insights.length + '가지입니다. 각 항목의 근거는 계산식으로 확인할 수 있습니다.' : '눈에 띄는 이상치는 없습니다.',
+      table: {
+        cols: ['구분', '내용', '근거'],
+        rows: insightRows,
+        weights: [3.4, 4, 3],
+        aligns: ['left', 'left', 'left'],
+        size: 8
+      }
+    });
+
+    if ((state.docs || []).length) {
+      var docsWithText = state.docs.filter(function (d) { return (d.paragraphs || []).length; });
+      if (docsWithText.length) {
+        var dRows = [];
+        docsWithText.forEach(function (d) {
+          (d.summary && d.summary.length ? d.summary : (d.paragraphs || []).slice(0, 2).map(function (p) { return p.text; })).slice(0, 2).forEach(function (t) {
+            dRows.push([d.name || '문서', C.truncate(t, 90)]);
+          });
+        });
+        sections.push({
+          heading: '함께 올린 문서',
+          lead: '같은 파일에 들어 있던 글 내용입니다. 표 수치와 함께 보시면 맥락이 이어집니다.',
+          table: { cols: ['문서', '핵심 문장'], rows: dRows, weights: [1.6, 8], aligns: ['left', 'left'], size: 8.5 }
+        });
+      }
+    }
+
+    var proposals = state.proposals || [];
+    var decisions = proposals.map(function (p) {
+      var opt = p.options.filter(function (o) { return o.id === (p.selected || p.recommend); })[0];
+      return [p.title.replace(/\?$/, ''), p.status === 'approved' ? '승인 · ' + (opt ? opt.name : '') : '미승인 (추천 ' + p.recommend + '안)', p.ownerName || p.owner, opt ? opt.when : '—', opt && opt.impact && opt.impact.amount ? short(opt.impact.amount) : (opt && opt.impact ? opt.impact.label : '—')];
+    });
+    if (decisions.length) {
+      sections.push({
+        heading: '오늘 결정할 일',
+        lead: '확인이 필요한 점마다 두 가지 안을 준비했습니다. 고른 안만 담당·기한이 붙어 실행됩니다.',
+        table: { cols: ['결정할 일', '상태', '담당', '기한', '효과'], rows: decisions, weights: [4.6, 2.4, 1.5, 1.5, 1.6], aligns: ['left', 'left', 'left', 'left', 'right'], size: 8 }
+      });
+    }
+
+    return withPhotos({
+      title: g.title,
+      subtitle: b.company + ' · ' + b.dateLong + ' · ' + b.sourceLabel,
+      typeLabel: '업무 분석',
+      company: b.company,
+      date: b.dateLong,
+      lead: (m0 ? '「' + m0.name + '」 합계 ' + fmtCellNum(m0.sum) + ', 평균 ' + fmtCellNum(m0.avg) + '. ' : '') +
+        (g.dim && g.group ? '「' + dim + '」 ' + g.group.rows.length + '가지 중 「' + g.group.rows[0].name + '」이 ' + C.fmtPct(g.group.rows[0].share || 0, 1) + '로 가장 큽니다. ' : '') +
+        '확인이 필요한 점 ' + g.insights.length + '가지를 정리했습니다.',
+      kpis: g.kpis,
+      meta: { author: b.author, department: state.profile.department || '', docNo: 'ATC-' + b.dateIso.replace(/-/g, '') + '-01', distribute: '내부 보고', version: 'v1.0' },
+      sections: sections,
+      actions: tasksOf(state).slice(0, 10).map(function (t) { return { task: t.task, owner: t.owner || '—', due: t.due || '—', status: t.status || '대기' }; }),
+      sources: [
+        '데이터: ' + b.sourceLabel + ' (표 ' + g.profiles.length + '개 · 행 ' + C.fmtNum(g.rows) + '개)',
+        '계산: 합계·평균·최소·최대·비중·사분위 이상치 — 모두 올린 표에서 직접 계산',
+        '빈 칸·음수·중복은 별도로 세어 확인할 점에 적었습니다'
+      ],
+      footer: '외부 발송 전 담당자 최종 확인.'
+    }, state);
+  }
+
+  function genericPptModel(state) {
+    var b = genericBase(state), g = b.g;
+    if (!g) return null;
+    var dim = g.dim ? g.dim.name : '항목';
+    var measures = g.measures || [];
+    var main = g.main || { columns: [] };
+
+    var sections = [{
+      heading: '데이터 개요',
+      takeaway: main.columns.length + '개 열 · ' + C.fmtNum(g.rows) + '행',
+      lead: '파일에 적힌 열 이름을 그대로 읽었습니다.',
+      table: {
+        cols: ['열 이름', '형식', '값', '빈 칸'],
+        rows: main.columns.slice(0, 7).map(function (c) {
+          return [c.name, TYPE_LABEL[c.type] || c.type, c.type === 'number' ? fmtCellNum(c.sum) : (c.top ? c.top.value : '—'), String(c.missing || 0)];
+        }),
+        weights: [3.4, 1.2, 3, 1], aligns: ['l', 'l', 'r', 'r']
+      },
+      foot: '합계는 숫자 열에만 계산했습니다.'
+    }];
+
+    if (g.dim && g.group) {
+      sections.push({
+        heading: '「' + dim + '」별 집계',
+        takeaway: dim + ' ' + g.group.rows.length + '가지 — 1위 「' + g.group.rows[0].name + '」 ' + C.fmtPct(g.group.rows[0].share || 0, 1),
+        lead: measures.map(function (m) { return '「' + m.name + '」'; }).join('·') + ' 합계와 비중입니다.',
+        table: {
+          cols: [dim].concat(measures.map(function (m) { return m.name; })).concat(['비중']),
+          rows: g.group.rows.slice(0, 7).map(function (r) {
+            return [r.name].concat(measures.map(function (m) { return fmtCellNum(r.sums[m.name]); })).concat([C.fmtPct(r.share || 0, 1)]);
+          }),
+          weights: [2.4].concat(measures.map(function () { return 2; })).concat([1.2]),
+          aligns: ['l'].concat(measures.map(function () { return 'r'; })).concat(['r'])
+        },
+        foot: '비중 = 해당 ' + dim + ' 합계 ÷ 전체 합계'
+      });
+    }
+
+    sections.push({
+      heading: '확인할 점',
+      takeaway: g.insights.length + '가지 — ' + (g.insights.filter(function (x) { return x.severity === 'high'; }).length) + '가지가 우선',
+      bullets: g.insights.slice(0, 4).map(function (x) { return x.title; }),
+      lead: '표에서 계산한 결과입니다.'
+    });
+
+    return withPhotos({
+      title: g.title,
+      subtitle: b.company + ' · ' + b.dateLong + ' · ' + b.sourceLabel,
+      lead: (measures[0] ? '「' + measures[0].name + '」 합계 ' + fmtCellNum(measures[0].sum) + '. ' : '') + '확인이 필요한 점 ' + g.insights.length + '가지.',
+      typeLabel: '업무 분석',
+      summaryTitle: '오늘의 결론',
+      kpis: g.kpis.slice(0, 4),
+      summaryPoints: g.done.slice(0, 3),
+      sections: sections,
+      actions: tasksOf(state).slice(0, 9).map(function (t) { return { task: t.task, owner: t.owner || '—', due: t.due || '—', status: t.status || '대기' }; }),
+      meta: { author: b.author },
+      date: b.dateLong,
+      sourceLabel: b.sourceLabel,
+      footer: 'AI TEAM COMMAND · 업무 분석',
+      state: state,
+      ab: (state.proposals || [])[0] || null
+    }, state);
+  }
+
+  /* ------------------------------------------------------------ 시트 계산 */
+  function blockHeight(b) {
+    if (!b) return 0;
+    if (b.t === 'space') return b.h || 1;
+    if (b.t === 'kpi') return 2;
+    if (b.t === 'grid') return (b.rows || []).length;
+    if (b.t === 'table') return (b.header === false ? 0 : 1) + (b.rows || []).length + (b.totals ? 1 : 0);
+    return 1;
+  }
+  function rowsBefore(blocks, idx) {
+    var r = 0;
+    for (var i = 0; i < idx; i++) r += blockHeight(blocks[i]);
+    return r;
+  }
+
+  function genericExcelSheets(state) {
+    var b = genericBase(state), g = b.g;
+    if (!g) return { sheets: [], charts: [], pictures: [], pivots: [] };
+    var dim = g.dim ? g.dim.name : '항목';
+    var measures = g.measures || [];
+    var m0 = measures[0] || null;
+    var main = g.main || { columns: [], headers: [], rows: [] };
+    var group = g.group;
+    var groupRows = group ? group.rows : [];
+    var L = ATC.xlsx.colLetter;
+
+    /* ---------------------------------------------------- 1) 1페이지 요약 */
+    var kpiItems = g.kpis.map(function (k) { return { label: k.label + (k.note ? ' · ' + k.note : ''), value: k.value + (k.unit || '') }; });
+    var insightRows = g.insights.map(function (x, i) { return [String(i + 1), x.short || '', x.title, x.evidence && x.evidence[0] ? x.evidence[0].text : '']; });
+    var sheet1 = {
+      name: '1페이지 요약',
+      previewName: '1페이지 요약',
+      blocks: [
+        { t: 'title', text: g.title },
+        { t: 'sub', text: b.company + ' · ' + b.dateLong + ' · 원본: ' + b.sourceLabel + ' · 행 ' + C.fmtNum(g.rows) + '개' },
+        { t: 'space', h: 1 },
+        { t: 'kpi', items: kpiItems },
+        { t: 'space', h: 1 },
+        { t: 'heading', text: '확인할 점' },
+        {
+          t: 'table', header: true, autofilter: false, totals: false, cols: [
+            { label: 'No', type: 'text', width: 6 },
+            { label: '구분', type: 'text', width: 30, wrap: true },
+            { label: '내용', type: 'text', width: 52, wrap: true },
+            { label: '근거', type: 'text', width: 40, wrap: true }
+          ], rows: insightRows
+        },
+        { t: 'note', text: '모든 수치는 업로드한 표에서 직접 계산했습니다. 데이터에 없는 값은 비워 두었습니다.' }
+      ]
+    };
+
+    /* ------------------------------------------- 2) 항목별 집계 (표 + 피벗) */
+    var gCols = [{ label: dim, type: 'text', width: 22 }];
+    measures.forEach(function (m) { gCols.push({ label: m.name + ' 합계', type: 'number', width: 16 }); });
+    measures.forEach(function (m) { gCols.push({ label: m.name + ' 평균', type: 'decimal', width: 14 }); });
+    gCols.push({ label: '비중', type: 'pct', width: 10 });
+    gCols.push({ label: '건수', type: 'number', width: 10 });
+    var gRows = groupRows.map(function (r) {
+      var row = [r.name];
+      measures.forEach(function (m) { row.push(Math.round(r.sums[m.name] * 100) / 100); });
+      measures.forEach(function (m) { row.push(r.avgs[m.name] === null || r.avgs[m.name] === undefined ? '' : Math.round(r.avgs[m.name] * 100) / 100); });
+      row.push(r.share === null || r.share === undefined ? '' : r.share);
+      row.push(r.count);
+      return row;
+    });
+    var groupBlocks = [
+      { t: 'title', text: '「' + dim + '」별 집계' },
+      { t: 'sub', text: dim + ' ' + groupRows.length + '가지 · 비중 = 해당 합계 ÷ 전체 합계 · 합계 행은 =SUBTOTAL' },
+      { t: 'space', h: 1 },
+      { t: 'table', header: true, autofilter: true, totals: true, totalLabel: '합계', cols: gCols, rows: gRows },
+      { t: 'note', text: '값을 고치면 합계 행이 다시 계산됩니다. 오른쪽 차트도 같은 범위를 봅니다.' }
+    ];
+    var groupHeadRow = rowsBefore(groupBlocks, 3) + 1;      /* 표 헤더 행 (1-based) */
+    var groupFirst = groupHeadRow + 1;
+    var groupLast = groupHeadRow + gRows.length;
+    var aggSheet = {
+      name: '항목별 집계',
+      previewName: '항목별 집계',
+      conditionalFormats: measures.length ? [{
+        sqref: 'B' + groupFirst + ':B' + groupLast,
+        rules: [{ type: 'dataBar', color: 'FF638EC6' }]
+      }] : [],
+      blocks: groupBlocks
+    };
+
+    /* ------------------------------------------------------- 3) 피벗 분석 */
+    var srcName = '원본 데이터';
+    var srcCols = main.headers.map(function (h, i) {
+      var c = main.columns[i] || { type: 'text' };
+      return { label: h, type: c.type === 'number' ? 'number' : 'text', width: Math.min(26, Math.max(10, String(h).length * 2 + 2)) };
+    });
+    var srcBlocks = [
+      { t: 'title', text: '원본 데이터 (' + b.sourceLabel + ')' },
+      { t: 'sub', text: '올린 파일의 표를 그대로 옮겼습니다 · ' + C.fmtNum(main.rowCount) + '행' + (main.rowCount > 500 ? ' 중 앞 500행' : '') + ' · 이 범위가 피벗·차트의 원본입니다' },
+      { t: 'space', h: 1 },
+      { t: 'table', header: true, autofilter: false, totals: false, cols: srcCols, rows: srcRowsOf(main) },
+      { t: 'note', text: '값을 바꾼 뒤 피벗 테이블에서 마우스 오른쪽 → 새로 고침을 누르면 집계가 다시 계산됩니다.' }
+    ];
+    var srcHeadRow = rowsBefore(srcBlocks, 3) + 1;
+    var srcRef = 'A' + srcHeadRow + ':' + L(Math.max(0, srcCols.length - 1)) + (srcHeadRow + main.rows.length);
+
+    var pivots = [], pivotSheet = null;
+    if (dim && m0 && groupRows.length) {
+      var pivotSpec = {
+        name: 'Pivot_' + String(dim).replace(/[^A-Za-z0-9가-힣]/g, '').slice(0, 12),
+        mark: 'pivot1',
+        sheetIndex: 0,                 /* 아래에서 실제 인덱스로 바꾼다 */
+        style: 'PivotStyleMedium9',
+        source: { sheet: srcName, ref: srcRef, headers: main.headers.slice(), rows: main.rows.slice(0, 500), types: srcCols.map(function (c) { return c.type; }) },
+        rowFields: [dim],
+        colFields: [],
+        values: measures.slice(0, 2).map(function (m) { return { field: m.name, fn: 'sum', caption: m.name + ' 합계' }; })
+      };
+      var calc = ATC.pivot.compute(pivotSpec);
+      var pivotRows = [calc.header].concat(calc.body).concat([calc.total]);
+      pivotSheet = {
+        name: '피벗 분석',
+        previewName: '피벗 분석',
+        blocks: [
+          { t: 'title', text: '「' + dim + '」 피벗 테이블' },
+          { t: 'sub', text: '엑셀 피벗 테이블입니다. 열면 원본 데이터 기준으로 자동 새로 고침됩니다 · 값: ' + measures.slice(0, 2).map(function (m) { return m.name; }).join(', ') },
+          { t: 'space', h: 1 },
+          { t: 'grid', mark: 'pivot1', rows: pivotRows, headerRows: 1, totalRow: true, types: calc.colTypes, widths: [18].concat(calc.header.slice(1).map(function () { return 15; })) },
+          { t: 'note', text: '셀을 누르면 오른쪽에 피벗 필드 목록이 보입니다. 행·값을 바꿔 다른 각도로 볼 수 있습니다.' }
+        ]
+      };
+      pivots.push(pivotSpec);
+    }
+
+    /* ---------------------------------------------------- 4) 열별 통계 */
+    var statRows = main.columns.map(function (c) {
+      return [c.name, TYPE_LABEL[c.type] || c.type, C.fmtNum(c.count), C.fmtNum(c.missing), C.fmtNum(c.distinct),
+        c.type === 'number' ? Math.round(c.sum * 100) / 100 : '', c.type === 'number' ? Math.round((c.avg || 0) * 100) / 100 : '',
+        c.type === 'number' ? c.min : '', c.type === 'number' ? c.max : '', c.top ? c.top.value : ''];
+    });
+    var sheetStats = {
+      name: '열별 통계',
+      previewName: '열별 통계',
+      blocks: [
+        { t: 'title', text: '열별 통계' },
+        { t: 'sub', text: '형식은 값으로 자동 판별했습니다 · 빈 칸·고유값은 데이터 품질 점검용' },
+        { t: 'space', h: 1 },
+        {
+          t: 'table', header: true, autofilter: true, totals: false, cols: [
+            { label: '열 이름', type: 'text', width: 22 },
+            { label: '형식', type: 'text', width: 8 },
+            { label: '값', type: 'number', width: 8 },
+            { label: '빈 칸', type: 'number', width: 8 },
+            { label: '고유값', type: 'number', width: 9 },
+            { label: '합계', type: 'number', width: 15 },
+            { label: '평균', type: 'decimal', width: 13 },
+            { label: '최소', type: 'number', width: 12 },
+            { label: '최대', type: 'number', width: 13 },
+            { label: '최다 값', type: 'text', width: 20, wrap: true }
+          ], rows: statRows
+        },
+        { t: 'note', text: '번호·코드처럼 값이 모두 다른 열은 합계에서 뺐습니다(합계가 의미 없음).' }
+      ]
+    };
+
+    /* ---------------------------------------------------- 5) 대시보드 */
+    var sumRow = srcHeadRow + 1;
+    var sumEnd = srcHeadRow + Math.min(main.rows.length, 500);
+    var measureCols = main.columns.map(function (c, i) { return { c: c, letter: L(i) }; })
+      .filter(function (x) { return x.c.type === 'number' && !x.c.isId; });
+    var dashBlocks = [
+      { t: 'title', text: '대시보드 — ' + b.sourceLabel },
+      { t: 'sub', text: b.company + ' · ' + b.dateLong + ' · 원본 ' + C.fmtNum(main.rowCount) + '행에서 계산' },
+      { t: 'space', h: 1 },
+      { t: 'kpi', items: g.kpis.slice(0, 4).map(function (k) { return { label: k.label, value: k.value + (k.unit || '') }; }) },
+      { t: 'space', h: 1 },
+      { t: 'heading', text: '원본에서 자동 계산되는 수식' }
+    ];
+    if (measureCols.length) {
+      var fRows = measureCols.slice(0, 3).map(function (mc) {
+        var rng = "'" + srcName + "'!" + mc.letter + sumRow + ':' + mc.letter + sumEnd;
+        return [
+          { v: mc.c.name + ' 합계', s: XF.text }, { f: 'SUM(' + rng + ')', v: Math.round(mc.c.sum * 100) / 100 },
+          { v: mc.c.name + ' 평균', s: XF.text }, { f: 'IFERROR(AVERAGE(' + rng + '),0)', v: Math.round((mc.c.avg || 0) * 100) / 100 },
+          { v: mc.c.name + ' 최대', s: XF.text }, { f: 'MAX(' + rng + ')', v: mc.c.max }
+        ];
+      });
+      dashBlocks.push({
+        t: 'table', header: true, totals: false, cols: [
+          { label: '지표', type: 'text', width: 18 }, { label: '합계', type: 'number', width: 16 },
+          { label: '지표', type: 'text', width: 18 }, { label: '평균', type: 'decimal', width: 14 },
+          { label: '지표', type: 'text', width: 18 }, { label: '최대', type: 'number', width: 16 }
+        ], rows: fRows
+      });
+    }
+    dashBlocks.push({ t: 'note', text: '수식은 원본 데이터 시트를 직접 가리킵니다. 원본을 고치면 이 칸이 다시 계산됩니다.' });
+    var dashSheet = { name: '대시보드', previewName: '대시보드', blocks: dashBlocks };
+
+    var sheets = [sheet1, aggSheet];
+    sheets.push(pivotSheet || { name: '피벗 분석', previewName: '피벗 분석', blocks: [{ t: 'title', text: '피벗 분석' }, { t: 'note', text: '기준 열(글자)과 숫자 열이 있어야 피벗을 만들 수 있습니다.' }] });
+    sheets.push(sheetStats, { name: srcName, previewName: '원본 데이터', tables: [{ seed: 'Data', ref: srcRef, columns: srcCols.map(function (c) { return { name: c.label }; }) }], blocks: srcBlocks }, dashSheet);
+    var pivotIdx = 2;
+    if (pivots.length) pivots[0].sheetIndex = pivotIdx;
+    var dashIdx = sheets.length - 1;
+
+    /* 사진 */
+    var pics = [];
+    var imgs = imagesOf(state);
+    if (imgs.length) {
+      var pIdx = sheets.length;
+      imgs.slice(0, 6).forEach(function (img, i) {
+        pics.push({
+          sheetIndex: pIdx, name: img.name || ('사진 ' + (i + 1)), bytes: img.bytes, ext: img.ext,
+          anchor: { from: { col: 0, row: 4 + i * 21 }, to: { col: 6, row: 23 + i * 21 } }
+        });
+      });
+      sheets.push({
+        name: '사진', previewName: '사진',
+        blocks: [
+          { t: 'title', text: '첨부 사진' },
+          { t: 'sub', text: (state.photoNote || '') || '올린 사진 ' + imgs.length + '장' },
+          { t: 'space', h: 1 },
+          { t: 'note', text: imgs.map(function (i) { return i.name + ' (' + i.width + '×' + i.height + ')'; }).join(' · ') }
+        ]
+      });
+    }
+
+    /* 차트 — 대시보드에서 항목별 집계 표를 본다 */
+    var charts = [];
+    if (groupRows.length && m0) {
+      charts.push({
+        sheetIndex: dashIdx, sourceSheet: '항목별 집계', type: 'col',
+        title: '「' + dim + '」별 ' + m0.name,
+        catCol: 'A', cats: groupRows.map(function (r) { return r.name; }),
+        series: [{ name: m0.name, col: 'B', values: gRows.map(function (r) { return r[1]; }), color: '2F5BD7' }],
+        firstRow: groupFirst, lastRow: groupLast,
+        anchor: { from: { col: 0, row: 10 }, to: { col: 8, row: 31 } },
+        legend: 'none', dataLabels: true
+      });
+      charts.push({
+        sheetIndex: dashIdx, sourceSheet: '항목별 집계', type: 'pie',
+        title: '「' + dim + '」 비중',
+        catCol: 'A', cats: groupRows.map(function (r) { return r.name; }),
+        series: [{ name: m0.name, col: 'B', values: gRows.map(function (r) { return r[1]; }) }],
+        firstRow: groupFirst, lastRow: groupLast,
+        anchor: { from: { col: 9, row: 10 }, to: { col: 16, row: 31 } },
+        dataLabels: true
+      });
+    }
+
+    return { sheets: sheets, charts: charts, pictures: pics, pivots: pivots };
+  }
+
+  function srcRowsOf(main) {
+    return main.rows.slice(0, 500).map(function (r) {
+      return main.headers.map(function (_, i) { return r[i] === undefined ? '' : r[i]; });
+    });
+  }
+
+  /* ------------------------------------------------------------ 문서 모드 */
+  function docBase(state) {
+    var d = state.doc || {};
+    var today = (state.metrics && state.metrics.meta && state.metrics.meta.asOf) || C.fmtDate(new Date());
+    return {
+      d: d,
+      company: state.profile.company || '',
+      dateIso: today,
+      dateLong: C.fmtKoreanDate(new Date(today + 'T09:00:00')),
+      sourceLabel: state.dataLabel || (d.main ? d.main.name : '문서'),
+      author: state.profile.author || ''
+    };
+  }
+
+  function docDocModel(state) {
+    var b = docBase(state), d = b.d;
+    if (!d) return null;
+    var sections = [];
+    sections.push({
+      heading: '요약',
+      lead: d.summary[0] || '문서에서 표를 찾지 못해 본문을 글로 정리했습니다.',
+      bullets: d.summary.slice(1, 4),
+      note: '요약은 문서에서 자주 나온 말과 앞쪽 문장을 기준으로 골랐습니다.'
+    });
+    if (d.sections.length) {
+      sections.push({
+        heading: '소제목별 정리',
+        lead: '문서의 소제목 ' + d.sections.length + '개를 순서대로 정리했습니다.',
+        table: {
+          cols: ['소제목', '첫 문장', '분량'],
+          rows: d.sections.slice(0, 12).map(function (sec) { return [sec.heading, C.truncate(sec.lead || '', 80), C.fmtNum(sec.chars) + '자']; }),
+          weights: [2.4, 6, 1.2], aligns: ['left', 'left', 'right'], size: 8.5
+        }
+      });
+    }
+    if (d.actionLines.length) {
+      sections.push({
+        heading: '확인이 필요한 문장',
+        lead: '요청·확인·검토가 들어간 문장입니다. 실행 항목으로 옮겨 담았습니다.',
+        bullets: d.actionLines.map(function (p) { return C.truncate(p.text, 120); })
+      });
+    }
+    if (d.tables.length) {
+      sections.push({
+        heading: '문서 안의 표',
+        lead: '문서에 들어 있던 표 ' + d.tables.length + '개입니다.',
+        table: {
+          cols: ['표', '행', '열', '첫 줄'],
+          rows: d.tables.slice(0, 6).map(function (t) { return [t.name, String(t.rows.length), String(t.headers.length), C.truncate(t.headers.join(' · '), 60)]; }),
+          weights: [1.4, 0.8, 0.8, 5], aligns: ['left', 'right', 'right', 'left'], size: 8.5
+        }
+      });
+    }
+    return withPhotos({
+      title: d.title,
+      subtitle: b.company + ' · ' + b.dateLong + ' · 원문: ' + b.sourceLabel,
+      typeLabel: '문서 요약',
+      company: b.company,
+      date: b.dateLong,
+      lead: d.summary[0] || ('문서 ' + C.fmtNum(d.chars) + '자를 읽어 요약했습니다.'),
+      kpis: d.kpis,
+      meta: { author: b.author, department: state.profile.department || '', docNo: 'ATC-' + b.dateIso.replace(/-/g, '') + '-01', distribute: '내부', version: 'v1.0' },
+      sections: sections,
+      actions: tasksOf(state).slice(0, 8).map(function (t) { return { task: t.task, owner: t.owner || '—', due: t.due || '—', status: t.status || '대기' }; }),
+      sources: ['원문: ' + b.sourceLabel, '글자 ' + C.fmtNum(d.chars) + '자 · 문단 ' + d.paragraphs.length + '개', '요약·키워드는 원문에서 계산 (없는 내용을 만들지 않음)'],
+      footer: '원문을 그대로 옮긴 것이 아니라 요약한 문서입니다. 외부 발송 전 원문과 대조해 주세요.'
+    }, state);
+  }
+
+  function docPptModel(state) {
+    var b = docBase(state), d = b.d;
+    if (!d) return null;
+    var sections = [];
+    if (d.sections.length) {
+      sections.push({
+        heading: '소제목별 정리',
+        takeaway: '소제목 ' + d.sections.length + '개',
+        table: {
+          cols: ['소제목', '첫 문장'],
+          rows: d.sections.slice(0, 7).map(function (sec) { return [C.truncate(sec.heading, 24), C.truncate(sec.lead || '', 56)]; }),
+          weights: [2.2, 6], aligns: ['l', 'l']
+        }
+      });
+    }
+    if (d.keywords.length) {
+      sections.push({
+        heading: '핵심 키워드',
+        takeaway: d.keywords.slice(0, 3).map(function (k) { return k.word; }).join(' · '),
+        bullets: d.keywords.slice(0, 5).map(function (k) { return k.word + ' — ' + k.count + '번'; })
+      });
+    }
+    return withPhotos({
+      title: d.title,
+      subtitle: b.company + ' · ' + b.dateLong,
+      lead: d.summary[0] || '문서를 요약했습니다.',
+      typeLabel: '문서 요약',
+      summaryTitle: '문서 요약',
+      kpis: d.kpis.slice(0, 4),
+      summaryPoints: d.summary.slice(0, 3),
+      sections: sections,
+      actions: tasksOf(state).slice(0, 8).map(function (t) { return { task: t.task, owner: t.owner || '—', due: t.due || '—', status: t.status || '대기' }; }),
+      meta: { author: b.author },
+      date: b.dateLong,
+      sourceLabel: b.sourceLabel,
+      footer: 'AI TEAM COMMAND · 문서 요약',
+      state: state,
+      ab: (state.proposals || [])[0] || null
+    }, state);
+  }
+
+  function docExcelSheets(state) {
+    var b = docBase(state), d = b.d;
+    if (!d) return { sheets: [], charts: [], pictures: [] };
+    var sheets = [{
+      name: '요약',
+      previewName: '요약',
+      blocks: [
+        { t: 'title', text: d.title },
+        { t: 'sub', text: b.company + ' · ' + b.dateLong + ' · 원문: ' + b.sourceLabel },
+        { t: 'space', h: 1 },
+        { t: 'kpi', items: d.kpis.map(function (k) { return { label: k.label + (k.note ? ' · ' + k.note : ''), value: k.value + (k.unit || '') }; }) },
+        { t: 'space', h: 1 },
+        { t: 'heading', text: '핵심 문장' },
+        { t: 'table', header: true, totals: false, cols: [{ label: 'No', type: 'text', width: 6 }, { label: '문장', type: 'text', width: 80, wrap: true }], rows: d.summary.map(function (s2, i) { return [String(i + 1), s2]; }) },
+        { t: 'note', text: '요약은 원문에서 계산해 고른 문장입니다. 없는 내용을 만들지 않았습니다.' }
+      ]
+    }];
+    if (d.sections.length) {
+      sheets.push({
+        name: '소제목',
+        previewName: '소제목',
+        blocks: [
+          { t: 'title', text: '소제목별 정리' },
+          { t: 'space', h: 1 },
+          { t: 'table', header: true, autofilter: true, totals: false, cols: [{ label: 'No', type: 'text', width: 6 }, { label: '소제목', type: 'text', width: 24 }, { label: '첫 문장', type: 'text', width: 60, wrap: true }, { label: '분량(자)', type: 'number', width: 10 }], rows: d.sections.map(function (sec, i) { return [String(i + 1), sec.heading, sec.lead || '', sec.chars]; }) }
+        ]
+      });
+    }
+    if (d.keywords.length) {
+      sheets.push({
+        name: '키워드',
+        previewName: '키워드',
+        blocks: [
+          { t: 'title', text: '핵심 키워드' },
+          { t: 'sub', text: '문서에서 자주 나온 말 (조사·불용어 제외)' },
+          { t: 'space', h: 1 },
+          { t: 'table', header: true, totals: false, cols: [{ label: '순위', type: 'text', width: 6 }, { label: '키워드', type: 'text', width: 20 }, { label: '횟수', type: 'number', width: 10 }], rows: d.keywords.map(function (k, i) { return [String(i + 1), k.word, k.count]; }) }
+        ]
+      });
+    }
+    if (d.paragraphs.length) {
+      sheets.push({
+        name: '문단',
+        previewName: '문단',
+        blocks: [
+          { t: 'title', text: '문단 목록 (원문 순서)' },
+          { t: 'sub', text: '소제목은 [소제목] 으로 표시했습니다 · ' + d.paragraphs.length + '개' },
+          { t: 'space', h: 1 },
+          { t: 'grid', rows: [['No', '구분', '문단']].concat(d.paragraphs.slice(0, 300).map(function (p, i) { return [String(i + 1), p.level ? '소제목' : (p.bullet ? '목록' : '본문'), p.text]; })), types: ['text', 'text', 'text'], headerRows: 1, widths: [7, 10, 90] }
+        ]
+      });
+    }
+    var pics = [];
+    var imgs = imagesOf(state);
+    if (imgs.length) {
+      var idx = sheets.length;
+      imgs.slice(0, 6).forEach(function (img, i) {
+        pics.push({ sheetIndex: idx, name: img.name, bytes: img.bytes, ext: img.ext, anchor: { from: { col: 0, row: 4 + i * 21 }, to: { col: 6, row: 23 + i * 21 } } });
+      });
+      sheets.push({ name: '사진', previewName: '사진', blocks: [{ t: 'title', text: '첨부 사진' }, { t: 'sub', text: (state.photoNote || '') || '올린 사진 ' + imgs.length + '장' }, { t: 'space', h: 1 }] });
+    }
+    return { sheets: sheets, charts: [], pictures: pics };
+  }
+
+  /* 사진만 올라온 경우 */
+  function photoDocModel(state) {
+    var imgs = imagesOf(state);
+    var today = C.fmtDate(new Date());
+    return withPhotos({
+      title: '사진 ' + imgs.length + '장 문서화',
+      subtitle: (state.profile.company || '') + ' · ' + C.fmtKoreanDate(new Date()) + ' · 사진 기록',
+      typeLabel: '사진 기록',
+      company: state.profile.company || '',
+      date: C.fmtKoreanDate(new Date()),
+      lead: (state.photoNote ? '「' + state.photoNote + '」 — ' : '') + '사진 ' + imgs.length + '장을 문서에 담았습니다.',
+      kpis: [{ label: '사진', value: imgs.length + '장', note: '' }, { label: '해상도', value: imgs[0] ? imgs[0].width + '×' + imgs[0].height : '—', note: '' }],
+      meta: { author: state.profile.author || '', department: state.profile.department || '', docNo: 'ATC-' + today.replace(/-/g, '') + '-01', distribute: '내부', version: 'v1.0' },
+      sections: [{ heading: '사진 설명', lead: state.photoNote || '사진 설명을 적으면 이 자리에 들어갑니다.', bullets: imgs.map(function (i) { return i.name + ' (' + i.width + '×' + i.height + ')'; }) }],
+      actions: [],
+      sources: ['사진: ' + imgs.map(function (i) { return i.name; }).join(', ')],
+      footer: '사진 속 글자는 자동으로 읽지 않았습니다. AI 키 연결 시 사진에서 글자를 뽑아 표로 만들 수 있습니다.'
+    }, state);
+  }
+
+  function photoPptModel(state) {
+    var imgs = imagesOf(state);
+    return withPhotos({
+      title: '사진 ' + imgs.length + '장',
+      subtitle: (state.profile.company || '') + ' · ' + C.fmtKoreanDate(new Date()),
+      lead: state.photoNote || '올린 사진을 모았습니다.',
+      typeLabel: '사진 기록',
+      summaryTitle: '사진 요약',
+      kpis: [{ label: '사진', value: imgs.length + '장', note: '' }, { label: '해상도', value: imgs[0] ? imgs[0].width + '×' + imgs[0].height : '—', note: '' }, { label: '형식', value: imgs[0] ? imgs[0].ext.toUpperCase() : '—', note: '' }],
+      summaryPoints: imgs.slice(0, 3).map(function (i) { return i.name; }),
+      sections: [],
+      actions: [],
+      meta: { author: state.profile.author || '' },
+      date: C.fmtKoreanDate(new Date()),
+      sourceLabel: '사진',
+      footer: 'AI TEAM COMMAND · 사진 기록',
+      state: state,
+      ab: null
+    }, state);
+  }
+
+  function photoExcel(state) {
+    var imgs = imagesOf(state);
+    var pics = imgs.slice(0, 6).map(function (img, i) {
+      return { sheetIndex: 0, name: img.name, bytes: img.bytes, ext: img.ext, anchor: { from: { col: 0, row: 5 + i * 21 }, to: { col: 6, row: 24 + i * 21 } } };
+    });
+    return {
+      sheets: [{
+        name: '사진',
+        previewName: '사진',
+        blocks: [
+          { t: 'title', text: '사진 ' + imgs.length + '장' },
+          { t: 'sub', text: (state.photoNote || '') || (state.profile.company || '') + ' · ' + C.fmtKoreanDate(new Date()) },
+          { t: 'space', h: 1 },
+          { t: 'note', text: imgs.map(function (i) { return i.name + ' (' + i.width + '×' + i.height + ')'; }).join(' · ') }
+        ]
+      }],
+      charts: [],
+      pictures: pics
+    };
+  }
+
+  /* ---------------------------------------------------------------- 메일 */
+  function genericMail(state) {
+    var b = genericBase(state), g = b.g, p = state.profile;
+    if (!g) return null;
+    var dim = g.dim ? g.dim.name : '항목';
+    var m0 = (g.measures || [])[0];
+    var subject = '[' + (p.company || '업무') + '] ' + (m0 ? m0.name : '데이터') + ' 분석 — ' + (g.group && g.group.rows.length ? '「' + g.group.rows[0].name + '」 ' + C.fmtPct(g.group.rows[0].share || 0, 1) : C.fmtNum(g.rows) + '행');
+    var body = [];
+    body.push('안녕하세요. ' + (p.company || '') + ' ' + (p.department || '') + ' ' + (p.author || '') + '입니다.');
+    body.push('');
+    body.push('「' + b.sourceLabel + '」 자료(' + C.fmtNum(g.rows) + '행 · ' + g.cols + '열)를 정리해 공유드립니다.');
+    body.push('');
+    body.push('■ 요약');
+    g.kpis.forEach(function (k) {
+      body.push('- ' + k.label + ': ' + k.value + (k.unit || '') + (k.note ? ' (' + k.note + ')' : ''));
+    });
+    body.push('');
+    body.push('■ 확인 부탁드리는 점');
+    g.insights.slice(0, 4).forEach(function (x, i) {
+      body.push((i + 1) + '. ' + x.title);
+      if (x.evidence && x.evidence[0]) body.push('   - 근거: ' + x.evidence[0].text);
+    });
+    if (state.proposals.length) {
+      body.push('');
+      body.push('■ 함께 정할 일');
+      state.proposals.forEach(function (pr) {
+        var opt = pr.options.filter(function (o) { return o.id === (pr.selected || pr.recommend); })[0];
+        body.push('- ' + pr.title + ' → ' + (pr.status === 'approved' ? '승인: ' : '추천: ') + (opt ? opt.name : '') + ' / 담당 ' + (pr.ownerName || '—'));
+      });
+    }
+    if (imgsNote(state)) body.push('', '※ 사진 ' + state.images.length + '장을 함께 첨부했습니다.');
+    body.push('');
+    body.push('원본 표는 첨부한 Word·Excel 파일에 그대로 들어 있습니다.');
+    body.push('');
+    body.push('감사합니다.');
+    body.push('');
+    body.push((p.author || '') + ' 드림');
+    if (p.signature) body.push(p.signature);
+    return { to: p.mailTo || '', cc: p.mailCc || '', subject: subject, body: body.join('\n'), replyDue: ATC.agents.replyDeadline(b.dateIso, 3), tone: p.tone || '정중' };
+  }
+
+  function imgsNote(state) {
+    return (state.images || []).length > 0;
+  }
+
+  function docMail(state) {
+    var b = docBase(state), d = b.d, p = state.profile;
+    if (!d) return null;
+    var subject = '[' + (p.company || '업무') + '] ' + (d.main ? d.main.name : '문서') + ' 요약 공유';
+    var body = [];
+    body.push('안녕하세요. ' + (p.company || '') + ' ' + (p.department || '') + ' ' + (p.author || '') + '입니다.');
+    body.push('');
+    body.push('「' + b.sourceLabel + '」 문서를 읽고 요약해 공유드립니다.');
+    body.push('');
+    body.push('■ 세 줄 요약');
+    (d.summary.length ? d.summary : ['문서에서 표를 찾지 못해 본문을 요약했습니다.']).slice(0, 3).forEach(function (s2, i) { body.push((i + 1) + '. ' + s2); });
+    if (d.sections.length) {
+      body.push('');
+      body.push('■ 목차');
+      d.sections.slice(0, 8).forEach(function (sec, i) { body.push((i + 1) + '. ' + sec.heading); });
+    }
+    if (d.actionLines.length) {
+      body.push('');
+      body.push('■ 확인 부탁드리는 문장');
+      d.actionLines.slice(0, 4).forEach(function (x, i) { body.push((i + 1) + '. ' + C.truncate(x.text, 100)); });
+    }
+    if (imgsNote(state)) body.push('', '※ 사진 ' + state.images.length + '장을 함께 첨부했습니다.');
+    body.push('');
+    body.push('전체 내용은 첨부한 Word·PPT·Excel 파일로 확인해 주세요.');
+    body.push('');
+    body.push('감사합니다.');
+    body.push('');
+    body.push((p.author || '') + ' 드림');
+    if (p.signature) body.push(p.signature);
+    return { to: p.mailTo || '', cc: p.mailCc || '', subject: subject, body: body.join('\n'), replyDue: ATC.agents.replyDeadline(b.dateIso, 3), tone: p.tone || '정중' };
+  }
+
   ATC.office = {
     base: base,
     excelSheets: excelSheets,
@@ -833,6 +1698,20 @@
     judgmentFormula: judgmentFormula,
     promptDocModel: promptDocModel,
     promptPptModel: promptPptModel,
+    imagesOf: imagesOf,
+    bundleFor: bundleFor,
+    withPhotos: withPhotos,
+    genericDocModel: genericDocModel,
+    genericPptModel: genericPptModel,
+    genericExcelSheets: genericExcelSheets,
+    docDocModel: docDocModel,
+    docPptModel: docPptModel,
+    docExcelSheets: docExcelSheets,
+    photoDocModel: photoDocModel,
+    photoPptModel: photoPptModel,
+    photoExcel: photoExcel,
+    genericMail: genericMail,
+    docMail: docMail,
     bytesToBase64: bytesToBase64
   };
 })(window);

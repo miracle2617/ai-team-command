@@ -190,6 +190,18 @@
     var body = (anchors || []).map(function (a, i) {
       var from = a.from || { col: 0, row: 0 };
       var to = a.to || { col: 8, row: 18 };
+      if (a.kind === 'pic') {
+        return '<xdr:twoCellAnchor editAs="oneCell">' +
+          '<xdr:from><xdr:col>' + from.col + '</xdr:col><xdr:colOff>' + (from.dx || 0) + '</xdr:colOff>' +
+          '<xdr:row>' + from.row + '</xdr:row><xdr:rowOff>' + (from.dy || 0) + '</xdr:rowOff></xdr:from>' +
+          '<xdr:to><xdr:col>' + to.col + '</xdr:col><xdr:colOff>' + (to.dx || 0) + '</xdr:colOff>' +
+          '<xdr:row>' + to.row + '</xdr:row><xdr:rowOff>' + (to.dy || 0) + '</xdr:rowOff></xdr:to>' +
+          '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + (i + 2) + '" name="' + esc(a.name || ('사진 ' + (i + 1))) + '"/>' +
+          '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+          '<xdr:blipFill><a:blip r:embed="' + a.rId + '"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
+          '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>' +
+          '<xdr:clientData/></xdr:twoCellAnchor>';
+      }
       return '<xdr:twoCellAnchor editAs="oneCell">' +
         '<xdr:from><xdr:col>' + from.col + '</xdr:col><xdr:colOff>' + (from.dx || 0) + '</xdr:colOff>' +
         '<xdr:row>' + from.row + '</xdr:row><xdr:rowOff>' + (from.dy || 0) + '</xdr:rowOff></xdr:from>' +

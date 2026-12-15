@@ -36,6 +36,12 @@
     mode: 'data',
     view: 'home',
     tables: [],
+    docs: [],
+    images: [],
+    photoNote: '',
+    generic: null,
+    doc: null,
+    analysisMode: 'dept',
     dataLabel: '',
     metrics: null,
     deptReports: null,
@@ -180,6 +186,208 @@
       '</ol>';
   }
 
+  /* ------------------------------------------------------------ 분석 종류 */
+  function amode() { return state.analysisMode || 'dept'; }
+
+  function centerTitle() {
+    if (amode() === 'generic' && state.generic) return state.generic.title;
+    if (amode() === 'doc' && state.doc) return state.doc.title;
+    return '오늘의 1장 브리핑';
+  }
+
+  function briefCols() {
+    if (amode() === 'generic') return [
+      { key: 'done', title: '읽은 내용', cls: 'done', ico: '✓' },
+      { key: 'stuck', title: '확인이 필요한 점', cls: 'stuck', ico: '!' },
+      { key: 'needsCall', title: '오늘 정할 일', cls: 'call', ico: '?' }
+    ];
+    if (amode() === 'doc') return [
+      { key: 'done', title: '읽은 내용', cls: 'done', ico: '✓' },
+      { key: 'stuck', title: '확인할 점', cls: 'stuck', ico: '!' },
+      { key: 'needsCall', title: '만들 문서', cls: 'call', ico: '?' }
+    ];
+    return [
+      { key: 'done', title: '오늘 끝난 일', cls: 'done', ico: '✓' },
+      { key: 'stuck', title: '막힌 일', cls: 'stuck', ico: '!' },
+      { key: 'needsCall', title: '대표님이 결정할 일', cls: 'call', ico: '?' }
+    ];
+  }
+
+  function sevBadge(sev) {
+    var map = { high: ['높음', 'badge danger'], mid: ['주의', 'badge warn'], low: ['참고', 'badge ok'] };
+    var m = map[sev] || ['—', 'badge'];
+    return '<span class="' + m[1] + '">' + m[0] + '</span>';
+  }
+
+  function insightCardHtml(x) {
+    var cmp = x.compare;
+    var max = cmp ? Math.max(Math.abs(cmp.a.value || 0), Math.abs(cmp.b.value || 0)) || 1 : 1;
+    return '<article class="card gap-card" id="insight-' + h(x.id) + '">' +
+      '<div class="gap-card-head"><span class="gap-num">' + h((x.id || '').slice(0, 2).toUpperCase()) + '</span>' +
+      '<div class="gap-card-title"><h2>' + h(x.title) + '</h2><p>' + h(x.detail || '') + '</p></div>' + sevBadge(x.severity) + '</div>' +
+      (cmp ? '<div class="compare">' +
+        '<div class="cmp"><span>' + h(cmp.a.label) + '</span><b>' + h(fmtScore(cmp.a.value)) + '</b><div class="bar"><i style="width:' + Math.round(Math.abs(cmp.a.value || 0) / max * 100) + '%"></i></div></div>' +
+        '<div class="cmp-gap"><span>차이</span><b>' + h(fmtScore(Math.abs((cmp.a.value || 0) - (cmp.b.value || 0)))) + '</b><em>' + (cmp.a.value ? ((Math.abs((cmp.a.value || 0) - (cmp.b.value || 0)) / Math.abs(cmp.a.value)) * 100).toFixed(1) + '%' : '—') + '</em></div>' +
+        '<div class="cmp b"><span>' + h(cmp.b.label) + '</span><b>' + h(fmtScore(cmp.b.value)) + '</b><div class="bar b"><i style="width:' + Math.round(Math.abs(cmp.b.value || 0) / max * 100) + '%"></i></div></div>' +
+        '</div>' : '') +
+      '<div class="evidence">' + (x.evidence || []).map(function (e) {
+        return '<div class="ev"><span>' + h(e.text) + '</span>' + (e.calc ? '<code>' + h(e.calc) + '</code>' : '') + '</div>';
+      }).join('') + '</div>' +
+      (x.kind === 'concentration' || x.kind === 'outlier' || x.kind === 'missing' || x.kind === 'trend' || x.kind === 'negative' || x.kind === 'duplicate'
+        ? '<div class="gap-actions"><button class="btn primary small" data-act="goto-decision" data-v="' + h(x.insightProposal || '') + '">이 항목의 A/B 안 보기 →</button></div>' : '') +
+      '</article>';
+  }
+
+  function fmtScore(v) {
+    if (v === null || v === undefined || isNaN(v)) return '—';
+    var a = Math.abs(Number(v));
+    if (a >= 100000) return A.short(v);
+    if (a % 1) return C.fmtNum(v, 1);
+    return C.fmtNum(v);
+  }
+
+  /* 항목(열)별 요약 카드 */
+  function columnCardsHtml() {
+    var g = state.generic;
+    if (!g) return '';
+    var dim = g.dim;
+    var measures = g.measures || [];
+    return '<div class="card"><div class="card-head"><h2>항목별 요약</h2><button class="link" data-act="go" data-v="dept">자세히 보기 →</button></div>' +
+      '<div class="dept-mini">' + measures.slice(0, 4).map(function (m) {
+        return '<button class="dept-mini-card" data-act="go" data-v="dept">' +
+          '<span class="dept-mini-name"><i style="--c:#4F7CFF"></i>' + h(m.name) + '</span>' +
+          '<b>합계 ' + h(fmtScore(m.sum)) + ' · 평균 ' + h(fmtScore(m.avg)) + '</b>' +
+          '<em>최대 ' + h(fmtScore(m.max)) + ' · 최소 ' + h(fmtScore(m.min)) + ' · ' + C.fmtNum(m.count) + '건</em>' +
+          '</button>';
+      }).join('') + '</div>' +
+      (g.group && g.group.rows.length ? '<div class="table-wrap mini"><table><thead><tr><th>' + h(dim ? dim.name : '구분') + '</th><th class="num">' + h(measures[0] ? measures[0].name : '합계') + '</th><th class="num">비중</th><th class="num">건수</th></tr></thead><tbody>' +
+        g.group.rows.slice(0, 6).map(function (r) {
+          return '<tr><td>' + h(r.name) + '</td><td class="num">' + h(fmtScore(measures[0] ? r.sums[measures[0].name] : 0)) + '</td><td class="num">' + (r.share === null ? '—' : C.fmtPct(r.share, 1)) + '</td><td class="num">' + C.fmtNum(r.count) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '') +
+      '</div>';
+  }
+
+  function insightSummaryHtml() {
+    var list = (state.generic && state.generic.insights) || (state.doc && state.doc.insights) || [];
+    if (!list.length) return '';
+    return '<div class="card"><div class="card-head"><h2>' + (amode() === 'doc' ? '문서에서 찾은 점' : '확인이 필요한 점') + '</h2><button class="link" data-act="go" data-v="gaps">전체 보기 →</button></div>' +
+      '<div class="gap-mini">' + list.slice(0, 3).map(function (x, i) {
+        return '<div class="gap-row">' +
+          '<div class="gap-title"><span class="gap-num">' + (i + 1) + '</span><b>' + h(x.title) + '</b>' + sevBadge(x.severity) + '</div>' +
+          '<div class="gap-bar"><span>' + h(x.short || '') + '</span></div>' +
+          '</div>';
+      }).join('') + '</div></div>';
+  }
+
+  /* --------------------------------------------------------- 범용 분석 화면 */
+  function viewGenericDept() {
+    var g = state.generic;
+    if (!g) return modeMismatch('분석 결과가 없습니다', '파일을 다시 올려 주세요.');
+    var dim = g.dim;
+    var measures = g.measures || [];
+    var main = g.main;
+    return '<div class="page">' +
+      '<div class="page-head"><h1>' + h(g.title) + '</h1>' +
+      '<p>' + h(g.label) + ' · 파일에 적힌 열 이름 그대로 집계했습니다. 마케팅·영업 같은 부서 이름을 붙이지 않았습니다.</p></div>' +
+      '<div class="kpis">' + g.kpis.map(function (k) {
+        return '<div class="kpi"><span class="kpi-label">' + h(k.label) + '</span><strong class="kpi-value">' + h(k.value) + '<small>' + h(k.unit || '') + '</small></strong><span class="kpi-note">' + h(k.note || '') + '</span></div>';
+      }).join('') + '</div>' +
+      measures.slice(0, 4).map(function (m) {
+        var group = g.group;
+        return '<article class="card dept-card">' +
+          '<div class="dept-head"><span class="dept-code" style="--c:#4F7CFF">' + h(m.name.slice(0, 3)) + '</span><div><h2>' + h(m.name) + ' <small>숫자 열</small></h2><p>' + C.fmtNum(m.count) + '건 · 빈 칸 ' + C.fmtNum(m.missing) + '개</p></div></div>' +
+          '<p class="dept-headline">합계 ' + h(fmtScore(m.sum)) + ' · 평균 ' + h(fmtScore(m.avg)) + ' · 최대 ' + h(fmtScore(m.max)) + ' · 최소 ' + h(fmtScore(m.min)) + '</p>' +
+          '<div class="dept-kpis">' +
+          '<div class="dk"><span>합계</span><b>' + h(fmtScore(m.sum)) + '</b><span class="delta flat">전체</span></div>' +
+          '<div class="dk"><span>평균</span><b>' + h(fmtScore(m.avg)) + '</b><span class="delta flat">' + C.fmtNum(m.count) + '건</span></div>' +
+          '<div class="dk"><span>최대</span><b>' + h(fmtScore(m.max)) + '</b><span class="delta flat">최소 ' + h(fmtScore(m.min)) + '</span></div>' +
+          '<div class="dk"><span>중앙값</span><b>' + h(fmtScore(m.median)) + '</b><span class="delta flat">이상치 ' + (m.outliers ? m.outliers.length : 0) + '건</span></div>' +
+          '</div>' +
+          (group && group.rows.length ? '<div class="table-wrap mini"><table><thead><tr><th>' + h(dim.name) + '</th><th class="num">합계</th><th class="num">평균</th><th class="num">비중</th><th class="num">건수</th></tr></thead><tbody>' +
+            group.rows.slice(0, 8).map(function (r) {
+              return '<tr><td>' + h(r.name) + '</td><td class="num">' + h(fmtScore(r.sums[m.name])) + '</td><td class="num">' + h(fmtScore(r.avgs[m.name])) + '</td><td class="num">' + (m === measures[0] && r.share !== null ? C.fmtPct(r.share, 1) : '—') + '</td><td class="num">' + C.fmtNum(r.count) + '</td></tr>';
+            }).join('') + '</tbody></table></div>' : '') +
+          '</article>';
+      }).join('') +
+      '<div class="card"><div class="card-head"><h2>열별 통계 — ' + h(main.name) + '</h2><span class="muted small">숫자 ' + measures.length + '개 · 글자 ' + main.columns.filter(function (c) { return c.type === 'text'; }).length + '개 · 날짜 ' + main.columns.filter(function (c) { return c.type === 'date'; }).length + '개</span></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>열 이름</th><th>형식</th><th class="num">값</th><th class="num">빈 칸</th><th class="num">고유값</th><th class="num">합계</th><th class="num">평균</th><th>최다 값</th></tr></thead><tbody>' +
+      main.columns.map(function (c) {
+        return '<tr><td>' + h(c.name) + '</td><td>' + h({ text: '글자', number: '숫자', date: '날짜' }[c.type] || c.type) + '</td>' +
+          '<td class="num">' + C.fmtNum(c.count) + '</td><td class="num">' + C.fmtNum(c.missing) + '</td><td class="num">' + C.fmtNum(c.distinct) + '</td>' +
+          '<td class="num">' + (c.type === 'number' ? h(fmtScore(c.sum)) : '—') + '</td>' +
+          '<td class="num">' + (c.type === 'number' ? h(fmtScore(c.avg)) : '—') + '</td>' +
+          '<td>' + h(c.top ? c.top.value + (c.top.count ? ' (' + c.top.count + ')' : '') : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<p class="note">표 미리보기: ' + h(main.headers.slice(0, 8).join(' · ')) + (main.headers.length > 8 ? ' …' : '') + '</p></div>' +
+      otherSheetsHtml() +
+      docContextHtml() +
+      '</div>';
+  }
+
+  /* 함께 읽은 다른 시트 */
+  function otherSheetsHtml() {
+    var others = (state.generic && state.generic.others) || [];
+    if (!others.length) return '';
+    return '<div class="card"><div class="card-head"><h2>함께 읽은 시트</h2><span class="muted small">대표 표로 쓰지 않았지만 수치는 읽혔습니다</span></div>' +
+      '<div class="chips">' + others.map(function (o) {
+        return '<span class="pill">' + h(o.name.split('·').pop().trim()) + ' · ' + C.fmtNum(o.rows) + '행 · ' + o.cols + '열</span>';
+      }).join('') + '</div></div>';
+  }
+
+  /* 함께 올린 글 문서(Word·TXT)가 있으면 요약을 같이 보여 준다 */
+  function docContextHtml() {
+    var docs = (state.docs || []).filter(function (d) { return (d.paragraphs || []).length; });
+    if (!docs.length) return '';
+    return '<div class="card"><div class="card-head"><h2>함께 올린 문서</h2><span class="muted small">표 수치와 함께 보세요</span></div>' +
+      docs.map(function (d) {
+        return '<div class="mini-doc"><span class="mini-label">' + h(d.name || '문서') + ' · 문단 ' + (d.paragraphs || []).length + '개</span>' +
+          ((d.summary && d.summary.length) ? '<ul class="log">' + d.summary.slice(0, 3).map(function (t, i) { return '<li><time>' + (i + 1) + '</time><span>' + h(t) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted small">' + h(C.truncate((d.paragraphs[0] || {}).text || '', 200)) + '</p>') +
+          '</div>';
+      }).join('') + '</div>';
+  }
+
+  function viewGenericGaps() {
+    var g = state.generic;
+    if (!g) return modeMismatch('분석 결과가 없습니다', '파일을 다시 올려 주세요.');
+    return '<div class="page">' +
+      '<div class="page-head"><h1>확인이 필요한 점</h1><p>「' + h(g.main.name) + '」에서 계산한 결과입니다. 집중도·추세·이상치·빈 칸·중복을 차례로 확인했습니다.</p></div>' +
+      '<div class="jev card"><div class="jev-head"><span class="jev-badge">DATA</span><div><h2>표 데이터 점검</h2><p>' + h(state.brief.verdictLine) + '</p></div></div>' +
+      '<div class="jev-stats"><div><b>' + g.insights.length + '</b><span>찾은 점</span></div>' +
+      '<div><b>' + g.insights.filter(function (x) { return x.severity === 'high'; }).length + '</b><span>오늘 확인 권장</span></div>' +
+      '<div><b>' + C.fmtNum(g.rows) + '</b><span>읽은 행</span></div></div></div>' +
+      g.insights.map(function (x) {
+        var pr = (state.proposals || []).filter(function (p) { return p.gapId === x.id || p.insightId === x.id; })[0];
+        x.insightProposal = pr ? pr.gapId || x.id : '';
+        return insightCardHtml(x);
+      }).join('') +
+      '</div>';
+  }
+
+  function viewDocSummary(kind) {
+    var d = state.doc;
+    if (!d) return modeMismatch('문서를 읽지 못했습니다', '파일을 다시 올려 주세요.');
+    if (kind === 'dept') {
+      return '<div class="page">' +
+        '<div class="page-head"><h1>' + h(d.title) + '</h1><p>표가 없는 글 문서입니다. 본문 ' + C.fmtNum(d.chars) + '자 · 문단 ' + d.paragraphs.length + '개 · 소제목 ' + d.sections.length + '개를 읽었습니다.</p></div>' +
+        '<div class="kpis">' + d.kpis.map(function (k) {
+          return '<div class="kpi"><span class="kpi-label">' + h(k.label) + '</span><strong class="kpi-value">' + h(k.value) + '<small>' + h(k.unit || '') + '</small></strong><span class="kpi-note">' + h(k.note || '') + '</span></div>';
+        }).join('') + '</div>' +
+        '<div class="card"><div class="card-head"><h2>세 줄 요약</h2><span class="muted small">원문에서 고른 문장</span></div>' +
+        (d.summary.length ? '<ul class="log">' + d.summary.map(function (s2, i) { return '<li><time>' + (i + 1) + '</time><span>' + h(s2) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">요약할 문장이 없습니다.</p>') + '</div>' +
+        (d.sections.length ? '<div class="card"><div class="card-head"><h2>소제목별 정리</h2></div><div class="table-wrap"><table><thead><tr><th>소제목</th><th>첫 문장</th><th class="num">분량</th></tr></thead><tbody>' +
+          d.sections.map(function (sec) { return '<tr><td>' + h(sec.heading) + '</td><td>' + h(C.truncate(sec.lead || '', 90)) + '</td><td class="num">' + C.fmtNum(sec.chars) + '자</td></tr>'; }).join('') +
+          '</tbody></table></div></div>' : '') +
+        (d.keywords.length ? '<div class="card"><div class="card-head"><h2>핵심 키워드</h2></div><div class="chips">' + d.keywords.map(function (k) { return '<span class="pill">' + h(k.word) + ' ' + k.count + '</span>'; }).join('') + '</div></div>' : '') +
+        '</div>';
+    }
+    return '<div class="page">' +
+      '<div class="page-head"><h1>문서에서 확인할 점</h1><p>요청·확인·기한이 들어간 문장을 모았습니다.</p></div>' +
+      (d.insights.length ? d.insights.map(insightCardHtml).join('') : emptyCard('특별히 확인할 점이 없습니다', '문서가 짧거나 요청 문장이 없습니다.', '')) +
+      (d.actionLines.length ? '<div class="card"><div class="card-head"><h2>확인이 필요한 문장</h2></div><ul class="log">' +
+        d.actionLines.map(function (p, i) { return '<li><time>' + (i + 1) + '</time><span>' + h(C.truncate(p.text, 140)) + '</span></li>'; }).join('') + '</ul></div>' : '') +
+      '</div>';
+  }
+
   /* --------------------------------------------------------------- 홈 화면 */
   function viewHome() {
     if (state.mode === 'prompt' && state.prompt) return promptWorkspaceHtml();
@@ -196,9 +404,10 @@
         '<div class="side-head"><span class="step-dot">1</span><div><h2>데이터</h2><p>' + h(state.dataLabel) + ' · ' + A.dateLabel(state.metrics.meta.asOf) + '</p></div></div>' +
         '<button class="btn ghost block" data-act="sample">예시 데이터로 다시 점검</button>' +
         '<label class="drop small" id="drop">' +
-        '<input type="file" id="fileInput" multiple accept=".xlsx,.xlsm,.csv,.tsv,.json,.md,.txt">' +
-        '<span class="drop-ico">📄</span><b>다른 파일 올리기</b><em>.xlsx · .csv · .tsv · .json</em>' +
+        '<input type="file" id="fileInput" multiple>' +
+        '<span class="drop-ico">📄</span><b>다른 파일 올리기</b><em>엑셀 · CSV · TXT · Word · JSON · 사진</em>' +
         '</label>' +
+        photoNoteHtml() +
         '<div class="or"><span>또는 글로 요청</span></div>' +
         '<textarea id="promptInput" class="prompt-input" rows="2" placeholder="예) 부서별 매출 피벗 테이블과 차트, 대시보드 만들어줘">' + h(state.promptText || '') + '</textarea>' +
         '<div class="chips">' +
@@ -216,10 +425,11 @@
       '<p class="side-hint">가상 회사 2주 데이터로 전체 흐름을 바로 볼 수 있어요.</p>' +
       '<div class="or"><span>또는</span></div>' +
       '<label class="drop small" id="drop">' +
-      '<input type="file" id="fileInput" multiple accept=".xlsx,.xlsm,.csv,.tsv,.json,.md,.txt">' +
-      '<span class="drop-ico">📄</span><b>우리 회사 파일 올리기</b><em>.xlsx · .csv · .tsv · .json · .md · .txt</em>' +
+      '<input type="file" id="fileInput" multiple>' +
+      '<span class="drop-ico">📄</span><b>파일·사진 올리기</b><em>엑셀 · CSV · TXT · Word · JSON · 사진(JPG/PNG)</em>' +
       '</label>' +
-      '<button class="link block" data-act="xlsx-tip">어떤 열이 필요한지 보기</button>' +
+      photoNoteHtml() +
+      '<button class="link block" data-act="xlsx-tip">어떤 파일이 되는지 보기</button>' +
       '<div class="or"><span>또는 글로 요청</span></div>' +
       '<textarea id="promptInput" class="prompt-input" rows="3" placeholder="예) 부서별 매출 피벗 테이블과 차트, 대시보드 만들어줘">' + h(state.promptText || '') + '</textarea>' +
       '<div class="chips">' +
@@ -253,7 +463,7 @@
   function centerHtml() {
     var b = state.brief;
     return '<div class="center-head">' +
-      '<div class="center-title"><span class="step-dot">2</span><h1>오늘의 1장 브리핑</h1>' +
+      '<div class="center-title"><span class="step-dot">2</span><h1>' + h(centerTitle()) + '</h1>' +
       '<span class="muted">' + h(A.dateLabel(state.metrics.meta.asOf)) + ' · ' + h(state.dataLabel) + '</span></div>' +
       '<div class="center-actions"><button class="btn ghost small" data-act="run-again">다시 점검</button><button class="btn ghost small" data-act="reset">데이터 바꾸기</button></div>' +
       '</div>' +
@@ -264,8 +474,8 @@
       kpiStripHtml() +
       '<div class="card brief-card"><div class="card-head"><h2>오늘 끝난 일 · 막힌 일 · 결정할 일</h2>' +
       '<button class="link" data-act="go" data-v="docs">문서로 받기 →</button></div>' + briefHtml() + '</div>' +
-      deptSummaryHtml() +
-      gapSummaryHtml() +
+      (amode() === 'dept' ? deptSummaryHtml() : (amode() === 'generic' ? columnCardsHtml() : '')) +
+      (amode() === 'dept' ? gapSummaryHtml() : insightSummaryHtml()) +
       agentLineHtml();
   }
 
@@ -283,11 +493,7 @@
   function briefHtml() {
     var b = state.brief;
     if (!b) return '';
-    var cols = [
-      { key: 'done', title: '오늘 끝난 일', cls: 'done', ico: '✓' },
-      { key: 'stuck', title: '막힌 일', cls: 'stuck', ico: '!' },
-      { key: 'needsCall', title: '대표님이 결정할 일', cls: 'call', ico: '?' }
-    ];
+    var cols = briefCols();
     return '<div class="brief">' + cols.map(function (c) {
       var items = (b[c.key] || []).slice(0, 4);
       return '<div class="brief-col ' + c.cls + '">' +
@@ -332,7 +538,7 @@
     return '<div class="agent-line"><span class="agent-dots">' + state.agents.map(function (a) {
       return '<i class="' + a.state + '" title="' + h(a.code + ' ' + a.name + ' · ' + a.note) + '"></i>';
     }).join('') + '</span>' +
-      '<span class="muted small">12 AI 에이전트 · 정상 ' + ok + ' · 확인 ' + warn + '</span>' +
+      '<span class="muted small">' + state.agents.length + ' AI 에이전트 · 정상 ' + ok + ' · 확인 ' + warn + '</span>' +
       '<button class="link" data-act="agent">점검단 보기</button></div>';
   }
 
@@ -389,6 +595,8 @@
       '<div><dt>대상</dt><dd>' + h(p.audience.label) + '</dd></div>' +
       '</dl>' +
       (p.rule ? '<div class="rule-box"><b>조건식을 찾았어요</b><span>' + h(p.rule.sample || '') + '</span><em>' + (p.ruleSource === '첨부 파일' ? '첨부 파일 ' + (p.ruleRows || []).length + '행에 적용' : (p.ruleSource === '본문 명단' ? '본문 명단 ' + (p.ruleRows || []).length + '명에 적용' : '빈 입력 양식 12행으로 생성')) + '</em></div>' : '') +
+      miniDropHtml('이 요청에 파일·사진 붙이기') +
+      photoNoteHtml() +
       '<button class="btn ghost block" data-act="prompt-reset">요청 다시 쓰기</button>' +
       '</div></aside>' +
       '<section class="ws-main">' +
@@ -430,6 +638,8 @@
       '<div class="plan-badges"><span class="pill ok">피벗 테이블</span><span class="pill">차트 ' + (plan.charts || []).length + '개</span><span class="pill">수식 ' + (plan.formulas || []).length + '개</span></div>' +
       (m.fieldNote ? '<p class="side-hint">' + h(m.fieldNote) + '</p>' : '') +
       (m.isExample ? '<p class="side-hint">표시된 숫자는 기능을 보여 드리기 위한 <b>예시 값</b>입니다. [원본 데이터] 시트의 값을 실제 값으로 바꾸면 피벗·차트·KPI 가 함께 바뀝니다.</p>' : '') +
+      miniDropHtml('이 요청에 파일·사진 붙이기') +
+      photoNoteHtml() +
       '<button class="btn ghost block" data-act="prompt-reset">요청 다시 쓰기</button>' +
       '</div></aside>' +
       '<section class="ws-main">' +
@@ -453,6 +663,8 @@
 
   /* -------------------------------------------------------------- 부서 보고 */
   function viewDept() {
+    if (state.mode !== 'prompt' && amode() === 'generic') return viewGenericDept();
+    if (state.mode !== 'prompt' && amode() === 'doc') return viewDocSummary('dept');
     if (state.mode === 'prompt') return modeMismatch('문서 작성 모드예요', '부서별 점검은 회사 데이터가 있어야 합니다. 문서는 「문서·메일 받기」에서 확인하세요.');
     if (!hasData()) return '<div class="page">' + emptyCard('아직 점검하지 않았어요', '데이터를 넣고 점검을 실행하면 부서 4곳의 오늘 보고가 나옵니다.', '<button class="btn primary" data-act="go" data-v="home">데이터 넣으러 가기</button>') + '</div>';
     var order = ['marketing', 'sales', 'support', 'finance'];
@@ -504,6 +716,8 @@
 
   /* -------------------------------------------------------------- 숫자 대조 */
   function viewGaps() {
+    if (state.mode !== 'prompt' && amode() === 'generic') return viewGenericGaps();
+    if (state.mode !== 'prompt' && amode() === 'doc') return viewDocSummary('gaps');
     if (state.mode === 'prompt') return modeMismatch('문서 작성 모드예요', '숫자 대조는 회사 데이터가 있어야 합니다. 요청 문서는 「문서·메일 받기」에 있어요.');
     if (!hasData()) return '<div class="page">' + emptyCard('아직 점검하지 않았어요', '데이터를 넣으면 마케팅↔영업, 영업↔재무, 고객지원↔운영 숫자를 맞대어 차이를 찾습니다.', '<button class="btn primary" data-act="go" data-v="home">데이터 넣으러 가기</button>') + '</div>';
     var g = state.gaps;
@@ -542,8 +756,12 @@
     if (!hasData()) return '<div class="page">' + emptyCard('결정할 항목이 아직 없어요', '먼저 점검을 실행하면 차이마다 A/B 두 가지 해결안이 만들어집니다.', '<button class="btn primary" data-act="go" data-v="home">데이터 넣으러 가기</button>') + '</div>';
     var list = state.proposals;
     var approved = list.filter(function (p) { return p.status === 'approved'; }).length;
+    var headTitle = amode() === 'dept' ? '해결안 선택' : (amode() === 'doc' ? '문서 활용안 선택' : '개선안 선택');
+    var headDesc = amode() === 'dept'
+      ? '각 차이마다 두 가지 안을 준비했습니다. 고른 안만 담당·기한이 붙어 실행됩니다.'
+      : '확인이 필요한 점마다 두 가지 안을 준비했습니다. 고른 안만 담당·기한이 붙어 실행됩니다.';
     return '<div class="page">' +
-      '<div class="page-head"><h1>해결안 선택</h1><p>각 차이마다 두 가지 안을 준비했습니다. 고른 안만 담당·기한이 붙어 실행됩니다. 승인 ' + approved + ' / ' + list.length + '건</p></div>' +
+      '<div class="page-head"><h1>' + headTitle + '</h1><p>' + headDesc + ' 승인 ' + approved + ' / ' + list.length + '건</p></div>' +
       (list.length ? list.map(decisionCardHtml).join('') : emptyCard('결정할 항목이 없습니다', '오늘 데이터에서는 갭이 발견되지 않았습니다.', '')) +
       '</div>';
   }
@@ -695,6 +913,15 @@
         ppt: O.promptPptModel(state),
         excel: O.promptExcelSheets(state),
         mail: state.promptMail
+      };
+    }
+    var bundle = O.bundleFor ? O.bundleFor(state) : null;
+    if (bundle && bundle.docModel) {
+      return {
+        doc: applyEdits(bundle.docModel),
+        ppt: bundle.pptModel,
+        excel: (bundle.workbook && bundle.workbook.sheets) || [],
+        mail: bundle.mail
       };
     }
     return {
@@ -1146,10 +1373,13 @@
   /* ------------------------------------------------------------ 점검 실행 */
   function runAnalysis(opts) {
     opts = opts || {};
-    if (!state.tables.length) { toast('먼저 데이터를 넣어 주세요.', 'warn'); return; }
+    if (!state.tables.length && !state.docs.length && !(state.images || []).length) { toast('먼저 데이터를 넣어 주세요.', 'warn'); return; }
     state.mode = 'data';
     state.docEdits = {};
-    var result = A.run(state.tables, state.profile);
+    var result = A.run(state.tables, state.profile, { docs: state.docs || [], images: state.images || [], mode: opts.mode });
+    state.analysisMode = result.mode;
+    state.generic = result.generic || null;
+    state.doc = result.doc || null;
     state.metrics = result.metrics;
     state.deptReports = result.deptReports;
     state.gaps = result.gaps;
@@ -1163,8 +1393,20 @@
       if (prev[p.id]) { p.status = 'approved'; p.selected = prev[p.id].selected; }
     });
     if (!state.approvals) state.approvals = [];
-    log('ok', '12 AI 점검 완료 · 표 ' + state.metrics.meta.tables + '개 / 행 ' + C.fmtNum(state.metrics.meta.rows) + '개');
-    toast('점검 완료 — 숫자 차이 ' + state.gaps.length + '건을 찾았습니다.', 'ok');
+    if (result.mode === 'dept') {
+      log('ok', '12 AI 점검 완료 · 표 ' + state.metrics.meta.tables + '개 / 행 ' + C.fmtNum(state.metrics.meta.rows) + '개');
+      toast('점검 완료 — 숫자 차이 ' + state.gaps.length + '건을 찾았습니다.', 'ok');
+    } else if (result.mode === 'generic' && state.generic) {
+      var g = state.generic;
+      log('ok', '범용 분석 완료 · 행 ' + C.fmtNum(g.rows) + '개 · 열 ' + g.cols + '개 · 확인할 점 ' + g.insights.length + '가지');
+      toast('분석 완료 — ' + (g.dim ? '「' + g.dim.name + '」별 집계와 ' : '') + '확인할 점 ' + g.insights.length + '가지를 찾았습니다.', 'ok');
+    } else if (result.mode === 'doc' && state.doc) {
+      log('ok', '문서 분석 완료 · 문단 ' + state.doc.paragraphs.length + '개 · 확인 문장 ' + (state.doc.actionLines || []).length + '개');
+      toast('문서를 읽었습니다 — 요약·보고서·PPT로 만들 수 있어요.', 'ok');
+    } else {
+      log('ok', '분석할 내용이 없습니다.');
+      toast('분석할 표나 글이 없습니다.', 'warn');
+    }
     render();
   }
 
@@ -1178,25 +1420,104 @@
     runAnalysis();
   }
 
+  function kindLabelOf(t, res) {
+    var c = D.classify(t);
+    if (c.role) return D.DEPT_META[c.role].label + (c.confidence === 'low' ? ' (확인 필요)' : '');
+    return '일반 표 · 자동 분석';
+  }
+
+  function miniDropHtml(label) {
+    return '<label class="drop small" id="drop"><input type="file" id="fileInput" multiple>' +
+      '<span class="drop-ico">📄</span><b>' + h(label || '파일·사진 추가') + '</b><em>엑셀 · CSV · TXT · Word · 사진</em></label>';
+  }
+
+  function photoNoteHtml() {
+    if (!(state.images || []).length) return '';
+    return '<div class="photo-box">' +
+      '<div class="photo-head"><b>사진 ' + state.images.length + '장</b><button class="link small" data-act="photo-clear">모두 빼기</button></div>' +
+      '<div class="photo-strip">' + state.images.map(function (img, i) {
+        return '<figure class="photo-thumb" title="' + h(img.name) + '">' +
+          '<img src="' + img.thumb + '" alt="' + h(img.name) + ' 사진">' +
+          '<figcaption>' + h(img.width + '×' + img.height) + '</figcaption>' +
+          '<button class="photo-x" data-act="photo-del" data-v="' + i + '" aria-label="사진 빼기">×</button>' +
+          '</figure>';
+      }).join('') + '</div>' +
+      '<textarea id="photoNote" class="prompt-input" rows="2" placeholder="사진 설명 (예: 12월 매출 영수증, 현장 사진 — 이 문장이 문서에 함께 들어갑니다)">' + h(state.photoNote || '') + '</textarea>' +
+      '<p class="side-hint">사진은 Word·PPT·Excel에 그대로 들어갑니다. ' +
+      (state.settings.aiKey ? 'AI 키가 연결되어 있어 사진 속 글자·표를 읽어 표로 만들 수 있습니다. <button class="link small" data-act="photo-vision">사진 읽기 (AI)</button>' : '사진 속 글자를 자동으로 읽으려면 고급 설정에서 OpenAI API 키를 연결해 주세요. 지금은 사진이 문서에 들어가고, 위에 메모를 적으면 그 내용이 함께 반영됩니다.') +
+      '</p></div>';
+  }
+
   async function handleFiles(files) {
-    if (!files || !files.length) return;
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    toast('파일을 읽는 중…');
     try {
-      var tables = await D.readFiles(files);
-      if (!tables.length) throw new Error('표를 찾지 못했습니다.');
-      var recognized = tables.map(function (t) { var c = D.classify(t); return t.name + ' → ' + (c.role ? D.DEPT_META[c.role].label : '미인식') + (c.confidence === 'low' ? ' (확인 필요)' : ''); });
-      state.tables = tables;
-      state.dataLabel = Array.prototype.map.call(files, function (f) { return f.name; }).join(', ');
+      var res = await D.readFiles(list);
+      var okFiles = (res.files || []).filter(function (f) { return f.ok; });
+      if (!res.tables.length && !res.docs.length && !res.images.length) {
+        var msg = res.errors.length ? res.errors.map(function (e) { return e.name + ': ' + e.message; }).join('\n') : '읽을 수 있는 내용을 찾지 못했습니다.';
+        throw new Error(msg);
+      }
+      if (res.images.length) {
+        state.images = (state.images || []).concat(res.images);
+      }
+
+      /* 프롬프트 모드에서는 지금 요청에 첨부로 붙인다 */
+      if (state.mode === 'prompt' && state.prompt) {
+        if (res.tables.length) state.tables = res.tables;
+        if (res.docs.length) state.docs = res.docs;
+        log('file', '요청에 파일 ' + list.length + '개를 첨부했습니다 · ' + list.map(function (f) { return f.name; }).join(', '));
+        toast('요청에 첨부했습니다. 다시 만들어 볼게요.', 'ok');
+        runPrompt(state.prompt.raw || state.promptText);
+        return;
+      }
+
+      /* 사진만 추가한 경우에는 이미 분석한 표를 지우지 않는다 */
+      var photoOnly = !res.tables.length && !res.docs.length && res.images.length &&
+        (state.tables.length || state.docs.length) && state.metrics;
+      if (photoOnly) {
+        log('file', '사진 ' + res.images.length + '장을 기존 분석에 붙였습니다 · ' + list.map(function (f) { return f.name; }).join(', '));
+        toast('사진 ' + res.images.length + '장을 붙였습니다. 문서에 함께 들어갑니다.', 'ok');
+        runAnalysis({ mode: state.analysisMode });
+        return;
+      }
+
+      state.tables = res.tables;
+      state.docs = res.docs;
+      state.dataLabel = list.map(function (f) { return f.name; }).join(', ');
       state.mode = 'data';
       state.approvals = [];
       state.tasks = [];
       state.log = [];
-      log('file', '파일 ' + files.length + '개를 읽었습니다 · ' + recognized.join(' / '));
-      toast(recognized.join(' · '), 'ok');
+
+      var lines = [];
+      res.tables.forEach(function (t) {
+        lines.push(t.name + ' → ' + kindLabelOf(t, res) + ' (' + C.fmtNum(t.rows.length) + '행)');
+      });
+      res.docs.forEach(function (d) {
+        lines.push((d.name || '문서') + ' → 글 문서 · 요약 (' + (d.paragraphs || []).length + '문단)');
+      });
+      res.images.forEach(function (img) {
+        lines.push(img.name + ' → 사진 ' + img.width + '×' + img.height);
+      });
+      (res.errors || []).forEach(function (e) {
+        lines.push(e.name + ' → 읽지 못함 (' + e.message + ')');
+      });
+      log('file', '파일 ' + list.length + '개를 읽었습니다 · ' + lines.join(' / '));
+      if (res.errors.length) {
+        toast(list.length - res.errors.length + '개를 읽었습니다. ' + res.errors.length + '개는 읽지 못했어요.', 'warn');
+      } else {
+        var head = res.tables.length
+          ? (okFiles.length + '개 파일 · ' + res.tables.length + '개 표를 읽었습니다')
+          : (res.docs.length ? (res.docs[0].name || '문서') + ' 문서를 읽었습니다' : '사진 ' + res.images.length + '장을 넣었습니다');
+        toast(head, 'ok');
+      }
       runAnalysis();
     } catch (e) {
       showError('파일을 읽지 못했어요', e.message, [
         { label: '예시로 먼저 체험', act: 'sample' },
-        { label: 'CSV로 저장해서 올리기', act: 'xlsx-tip' }
+        { label: '어떤 파일이 되는지 보기', act: 'xlsx-tip' }
       ]);
     }
   }
@@ -1340,15 +1661,15 @@
   }
 
   function xlsxTip() {
-    modal('<h2>어떤 열이 있으면 좋을까요?</h2>' +
-      '<p class="modal-lead">첫 줄에 열 이름만 있으면 됩니다. 아래 이름과 비슷하면 자동으로 알아봅니다.</p>' +
+    modal('<h2>어떤 파일이 되나요?</h2>' +
+      '<p class="modal-lead">첫 줄에 열 이름만 있으면 됩니다. 업무 종류는 상관없습니다 — 마케팅·영업이 아니어도 올린 파일의 열 이름 그대로 분석합니다.</p>' +
       '<div class="tip-grid">' +
-      '<div><b>마케팅</b><p>날짜 · 채널 · 지출 · 리드 · MQL · SQL</p></div>' +
-      '<div><b>영업</b><p>날짜 · 담당 · 통화 · 미팅 · 제안서 · 계약건수 · 계약금액</p></div>' +
-      '<div><b>고객지원</b><p>날짜 · 채널 · 유입문의 · 해결 · 첫응답(분) · CSAT</p></div>' +
-      '<div><b>재무·운영</b><p>청구발행 · 청구금액 · 수금완료 · 미수금 · 완료업무 · 지연업무</p></div>' +
+      '<div><b>엑셀 · CSV · TSV · JSON</b><p>표로 읽어 항목별 합계·평균·비중·이상치를 계산합니다. 한글 EUC-KR CSV도 깨지지 않습니다.</p></div>' +
+      '<div><b>Word(.docx) · TXT · MD</b><p>표가 있으면 표로, 없으면 본문을 요약해 보고서·PPT·메일로 만듭니다.</p></div>' +
+      '<div><b>사진(JPG·PNG)</b><p>Word·PPT·Excel에 사진이 그대로 들어갑니다. 메모를 적으면 함께 실립니다.</p></div>' +
+      '<div><b>4개 부서 데이터</b><p>마케팅·영업·고객지원·재무 열이 있으면 12 AI 부서 점검으로 이어집니다.</p></div>' +
       '</div>' +
-      '<p class="muted small">여러 시트(.xlsx)도 읽습니다. 부서 열(마케팅/영업/…)이 하나의 표에 있으면 부서별로 나눠서 봅니다.</p>' +
+      '<p class="muted small">예) 지점·품목·공정·학생·담당자·날짜·수량·점수·금액·상태 — 어떤 열 이름이든 그대로 씁니다. 여러 시트(.xlsx)도 읽습니다.</p>' +
       '<div class="modal-actions"><button class="btn primary" data-act="sample">먼저 예시로 확인</button><button class="btn ghost" data-act="modal-close">닫기</button></div>');
   }
 
@@ -1500,6 +1821,7 @@
       state.mode = 'data'; state.tables = []; state.metrics = null; state.deptReports = null;
       state.gaps = []; state.proposals = []; state.brief = null; state.agents = [];
       state.tasks = []; state.approvals = []; state.log = []; state.prompt = null; state.dataLabel = '';
+      state.docs = []; state.images = []; state.photoNote = ''; state.generic = null; state.doc = null; state.analysisMode = 'dept';
       render();
     },
     'go': function (el) { state.view = el.getAttribute('data-v'); render(); },
@@ -1632,7 +1954,55 @@
         '<p class="muted">현재 상태: ' + h(a.note) + '</p>' +
         '<div class="modal-actions"><button class="btn primary" data-act="agent-go" data-v="' + target + '">관련 화면 열기</button><button class="btn ghost" data-act="modal-close">닫기</button></div>');
     },
-    'agent-go': function (el) { closeModal(); state.view = el.getAttribute('data-v'); render(); }
+    'agent-go': function (el) { closeModal(); state.view = el.getAttribute('data-v'); render(); },
+    'photo-del': function (el) {
+      var i = Number(el.getAttribute('data-v'));
+      state.images = (state.images || []).filter(function (_, k) { return k !== i; });
+      render();
+    },
+    'photo-clear': function () { state.images = []; state.photoNote = ''; render(); toast('사진을 모두 뺐습니다.', 'ok'); },
+    'photo-vision': function () {
+      if (!(state.images || []).length) { toast('사진을 먼저 올려 주세요.', 'warn'); return; }
+      if (!ATC.vision.available(state.settings)) {
+        toast('고급 설정에서 OpenAI API 키를 먼저 연결해 주세요.', 'warn');
+        return;
+      }
+      modal('<h2>사진 속 글자를 AI로 읽을까요?</h2>' +
+        '<p class="modal-lead">사진 ' + state.images.length + '장을 ' + h(state.settings.aiBase || 'https://api.openai.com/v1') + ' 로 보내 표·글자를 추출합니다. 회사 자료·개인정보가 사진에 있으면 보내지 마세요.</p>' +
+        '<div class="modal-actions"><button class="btn primary" data-act="photo-vision-go">보내고 읽기</button><button class="btn ghost" data-act="modal-close">취소</button></div>');
+    },
+    'photo-vision-go': async function () {
+      closeModal();
+      toast('사진을 읽는 중…');
+      try {
+        var tables = [];
+        for (var i = 0; i < state.images.length; i++) {
+          var img = state.images[i];
+          var text = await ATC.vision.read(state.settings, img);
+          var parsed = ATC.vision.parseTable(text, img.name);
+          if (parsed && parsed.table && parsed.table.rows.length) tables.push(parsed.table);
+          else if (parsed && parsed.text) {
+            var d = ATC.fileRead.textDoc(img.name + '.txt', parsed.text);
+            d.source = img.name;
+            state.docs = (state.docs || []).concat(d);
+          }
+        }
+        if (tables.length) {
+          state.tables = (state.tables || []).concat(tables);
+          log('ok', '사진에서 표 ' + tables.length + '개를 읽었습니다 (AI Vision).');
+          toast('사진에서 표 ' + tables.length + '개를 읽었습니다.', 'ok');
+        } else {
+          log('ok', '사진에서 글자를 읽었습니다 (AI Vision).');
+          toast('사진에서 읽은 글을 문서로 정리했습니다.', 'ok');
+        }
+        runAnalysis();
+      } catch (e) {
+        showError('사진을 읽지 못했어요', e.message, [
+          { label: '고급 설정에서 키 확인', act: 'go', v: 'advanced' },
+          { label: '사진은 그대로 문서에 넣기', act: 'run-again' }
+        ]);
+      }
+    }
   };
 
   document.addEventListener('click', function (ev) {
@@ -1668,7 +2038,16 @@
   }, true);
 
   document.addEventListener('change', function (ev) {
-    if (ev.target.id === 'fileInput') handleFiles(ev.target.files);
+    var el = ev.target;
+    if (el && el.id === 'fileInput') {
+      var picked = Array.prototype.slice.call(el.files || []);
+      el.value = '';            /* 같은 파일을 다시 골라도 change 가 다시 발생하게 */
+      handleFiles(picked);
+    }
+  });
+
+  document.addEventListener('input', function (ev) {
+    if (ev.target && ev.target.id === 'photoNote') state.photoNote = ev.target.value;
   });
 
   document.addEventListener('dragover', function (ev) {

@@ -161,6 +161,32 @@
     return '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>';
   }
 
+  /* 본문 폭(9638 dxa) 안에 들어가는 사진 — dxa 1 = 635 EMU */
+  var MAX_W_EMU = 9638 * 635;
+
+  function imageParagraph(img, rid, index) {
+    var ratio = (img.width && img.height) ? img.width / img.height : 1.5;
+    var cx = MAX_W_EMU;
+    var cy = Math.round(cx / ratio);
+    var maxH = Math.round(9.2 * 914400);
+    if (cy > maxH) { cy = maxH; cx = Math.round(cy * ratio); }
+    var id = 100 + index;
+    return '<w:p><w:pPr><w:spacing w:before="120" w:after="60"/><w:jc w:val="center"/></w:pPr>' +
+      '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
+      '<wp:extent cx="' + cx + '" cy="' + cy + '"/>' +
+      '<wp:effectExtent l="0" t="0" r="0" b="0"/>' +
+      '<wp:docPr id="' + id + '" name="사진 ' + (index + 1) + '"/>' +
+      '<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:nvPicPr><pic:cNvPr id="' + id + '" name="' + esc(img.name || ('사진' + (index + 1))) + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
+      '<pic:blipFill><a:blip r:embed="' + rid + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
+      '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+  }
+
   function documentXml(report) {
     var b = [];
     var date = report.date || C.fmtKoreanDate(new Date());
@@ -257,6 +283,18 @@
       }
       if (sec.note) b.push(para(sec.note, { size: 8.5, color: MUTED, after: 100, line: 1.4 }));
     });
+
+    /* ------------------------------------------------------------ 사진 */
+    if (report.images && report.images.length) {
+      b.push(para([{ text: String((report.sections || []).length + 1) + '  ', bold: true, color: ACCENT, size: 14 },
+        { text: '첨부 사진', bold: true, color: INK, size: 14 }],
+        { before: 320, after: 100, border: true, borderColor: LINE, keepNext: true }));
+      if (report.photoNote) b.push(para(report.photoNote, { size: 10.5, color: '334155', after: 120, line: 1.45 }));
+      report.images.slice(0, 6).forEach(function (img, i) {
+        b.push(imageParagraph(img, 'rId' + (6 + i), i));
+        b.push(para((img.caption || img.name || ('사진 ' + (i + 1))) + '  ·  ' + img.width + '×' + img.height, { size: 8.5, color: MUTED, after: 160, align: 'center' }));
+      });
+    }
 
     /* ------------------------------------------------------- Action Items */
     if (report.actions && report.actions.length) {
@@ -381,11 +419,22 @@
       '<HyperlinksChanged>false</HyperlinksChanged><AppVersion>16.0000</AppVersion></Properties>';
   }
 
-  function contentTypes() {
+  function contentTypes(images) {
+    var defaults = '';
+    var exts = {};
+    (images || []).forEach(function (img) { exts[img.ext || 'jpg'] = 1; });
+    if (exts.jpg || !Object.keys(exts).length) defaults += '<Default Extension="jpg" ContentType="image/jpeg"/>';
+    if (exts.png) defaults += '<Default Extension="png" ContentType="image/png"/>';
+    if (exts.gif) defaults += '<Default Extension="gif" ContentType="image/gif"/>';
+    return contentTypesBody(defaults);
+  }
+
+  function contentTypesBody(defaults) {
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
       '<Default Extension="xml" ContentType="application/xml"/>' +
+      (defaults || '') +
       '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
       '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
       '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' +
@@ -405,22 +454,28 @@
       '</Relationships>';
   }
 
-  function documentRels() {
+  function documentRels(images) {
+    var imgRels = (images || []).map(function (img, i) {
+      return '<Relationship Id="rId' + (6 + i) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image' + (i + 1) + '.' + (img.ext || 'jpg') + '"/>';
+    }).join('');
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
       '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' +
       '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' +
       '<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+      imgRels +
       '</Relationships>';
   }
 
   function build(report) {
+    report = report || {};
+    var images = (report.images || []).slice(0, 6);
     var files = [
-      { name: '[Content_Types].xml', data: contentTypes() },
+      { name: '[Content_Types].xml', data: contentTypes(images) },
       { name: '_rels/.rels', data: rootRels() },
       { name: 'word/document.xml', data: documentXml(report) },
-      { name: 'word/_rels/document.xml.rels', data: documentRels() },
+      { name: 'word/_rels/document.xml.rels', data: documentRels(images) },
       { name: 'word/styles.xml', data: stylesXml() },
       { name: 'word/numbering.xml', data: numberingXml() },
       { name: 'word/header1.xml', data: headerXml(report) },
@@ -428,6 +483,9 @@
       { name: 'docProps/core.xml', data: coreXml(report) },
       { name: 'docProps/app.xml', data: appXml() }
     ];
+    images.forEach(function (img, i) {
+      files.push({ name: 'word/media/image' + (i + 1) + '.' + (img.ext || 'jpg'), data: img.bytes });
+    });
     return ATC.zip.zip(files);
   }
 

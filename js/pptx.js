@@ -168,6 +168,15 @@
       '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ko-KR"/></a:p></p:txBody></p:sp>';
   }
 
+  /** 슬라이드에 사진 한 장 (r:embed 는 슬라이드 관계 ID) */
+  function picShape(id, x, y, w, h, rid, name) {
+    return '<p:pic><p:nvPicPr><p:cNvPr id="' + id + '" name="' + esc(name || '사진') + '"/>' +
+      '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>' +
+      '<p:blipFill><a:blip r:embed="' + rid + '"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>' +
+      '<p:spPr><a:xfrm><a:off x="' + x + '" y="' + y + '"/><a:ext cx="' + w + '" cy="' + h + '"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+  }
+
   function line(id, x, y, w, h, color) {
     return '<p:sp><p:nvSpPr><p:cNvPr id="' + id + '" name="Line ' + id + '"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>' +
       '<p:spPr><a:xfrm><a:off x="' + x + '" y="' + y + '"/><a:ext cx="' + w + '" cy="' + h + '"/></a:xfrm>' +
@@ -707,6 +716,38 @@
     return s;
   }
 
+  function photoSlide(images, page, total, deck) {
+    var s = [];
+    var many = images.length > 1;
+    s = s.concat(slideHeader('PHOTO · 첨부 사진', many ? '사진 ' + images.length + '장' : (images[0].name || '사진'), page, total, deck.footer));
+    var note = deck.photoNote || '';
+    if (note) {
+      s.push(textBox(nid(), inch(0.62), inch(1.62), inch(12.1), inch(0.5),
+        [para(C.truncate(note, 150), { size: 10, color: T.soft, line: 1.35 })], {}));
+    }
+    var top = note ? inch(2.16) : inch(1.72);
+    var areaH = SH - top - inch(0.75);
+    var n = Math.min(images.length, 3);
+    var gap = inch(0.25);
+    var each = Math.floor((inch(12.1) - gap * (n - 1)) / n);
+    images.slice(0, n).forEach(function (img, i) {
+      var ratio = (img.width && img.height) ? img.width / img.height : 1.4;
+      var w = each;
+      var h = Math.round(w / ratio);
+      if (h > areaH) { h = areaH; w = Math.round(h * ratio); }
+      var x = inch(0.62) + i * (each + gap) + Math.round((each - w) / 2);
+      var y = top + Math.round((areaH - h) / 2);
+      s.push(picShape(nid(), x, y, w, h, 'rId' + (2 + i), img.name || ('사진 ' + (i + 1))));
+      s.push(textBox(nid(), x, Math.min(SH - inch(0.6), y + h + inch(0.06)), w, inch(0.26),
+        [para(C.truncate(img.caption || img.name || '', 40), { size: 8, color: T.soft, align: 'ctr' })], {}));
+    });
+    if (images.length > 3) {
+      s.push(textBox(nid(), inch(0.62), SH - inch(0.5), inch(6), inch(0.24),
+        [para('사진 ' + (images.length - 3) + '장은 Word·Excel에 모두 들어 있습니다.', { size: 8, color: T.soft })], {}));
+    }
+    return { shapes: s, bg: T.bg };
+  }
+
   function closingSlide(deck, page, total) {
     var s = [];
     var cb = coverBg();
@@ -765,7 +806,8 @@
       sourceLabel: report.sourceLabel,
       summaryTitle: report.summaryTitle,
       summaryPoints: report.summaryPoints || [],
-      footer: report.footer || 'AI TEAM COMMAND · 12 AI 에이전트 전사 운영 점검'
+      footer: report.footer || 'AI TEAM COMMAND · 12 AI 에이전트 전사 운영 점검',
+      photoNote: report.photoNote || ''
     };
 
     var plan = [];
@@ -775,13 +817,21 @@
       if (sec.table && sec.table.rows && sec.table.rows.length) plan.push({ type: 'table', section: sec });
       else if (sec.bullets && sec.bullets.length) plan.push({ type: 'bullets', section: sec });
     });
+    var photos = (report.images || []).slice(0, 6);
+    if (photos.length) plan.push({ type: 'photo', images: photos });
     if (report.ab) plan.push({ type: 'ab', proposal: report.ab });
     if (report.roadmap) plan.push({ type: 'roadmap' });
     plan.push({ type: 'closing' });
 
+    var media = [];
+    (report.images || []).slice(0, 6).forEach(function (img, i) {
+      img.mediaName = 'image' + (i + 1) + '.' + (img.ext || 'jpg');
+      media.push({ name: 'ppt/media/' + img.mediaName, data: img.bytes });
+    });
+
     var total = plan.length;
     var files = [
-      { name: '[Content_Types].xml', data: contentTypes(total) },
+      { name: '[Content_Types].xml', data: contentTypes(total, media) },
       { name: '_rels/.rels', data: rootRels() },
       { name: 'ppt/presentation.xml', data: presentationXml(total) },
       { name: 'ppt/_rels/presentation.xml.rels', data: presentationRels(total) },
@@ -794,7 +844,7 @@
       { name: 'ppt/viewProps.xml', data: VIEW_PROPS },
       { name: 'docProps/core.xml', data: coreXml(report.title) },
       { name: 'docProps/app.xml', data: appXml(total) }
-    ];
+    ].concat(media);
 
     plan.forEach(function (sl, i) {
       var page = i + 1;
@@ -806,9 +856,10 @@
       else if (sl.type === 'bullets') out = { shapes: bulletsSlide(sl.section, page, total, deck), bg: T.bg };
       else if (sl.type === 'ab') out = { shapes: abSlide(sl.proposal, page, total, deck), bg: T.bg };
       else if (sl.type === 'roadmap') out = { shapes: roadmapSlide(report.state, page, total, deck), bg: T.bg };
+      else if (sl.type === 'photo') out = photoSlide(sl.images, page, total, deck);
       else out = closingSlide(deck, page, total);
       files.push({ name: 'ppt/slides/slide' + page + '.xml', data: slideXml(out.shapes, out.bg) });
-      files.push({ name: 'ppt/slides/_rels/slide' + page + '.xml.rels', data: slideRels() });
+      files.push({ name: 'ppt/slides/_rels/slide' + page + '.xml.rels', data: slideRels(sl.type === 'photo' ? sl.images : null) });
     });
     return ATC.zip.zip(files);
   }
@@ -856,14 +907,26 @@
       '</Relationships>';
   }
 
-  function slideRels() {
+  function slideRels(images) {
+    var imgRels = (images || []).map(function (img, i) {
+      return '<Relationship Id="rId' + (2 + i) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/' + img.mediaName + '"/>';
+    }).join('');
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>' +
+      imgRels +
       '</Relationships>';
   }
 
-  function contentTypes(count) {
+  function contentTypes(count, media) {
+    var imgDefaults = '';
+    if (media && media.length) {
+      var exts = {};
+      media.forEach(function (m) { exts[m.name.split('.').pop()] = 1; });
+      if (exts.jpg) imgDefaults += '<Default Extension="jpg" ContentType="image/jpeg"/>';
+      if (exts.png) imgDefaults += '<Default Extension="png" ContentType="image/png"/>';
+      if (exts.gif) imgDefaults += '<Default Extension="gif" ContentType="image/gif"/>';
+    }
     var overrides = '';
     for (var i = 0; i < count; i++) {
       overrides += '<Override PartName="/ppt/slides/slide' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>';
@@ -872,6 +935,7 @@
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
       '<Default Extension="xml" ContentType="application/xml"/>' +
+      imgDefaults +
       '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>' +
       '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>' +
       '<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' +

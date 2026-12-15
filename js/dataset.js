@@ -96,21 +96,32 @@
   /* ------------------------------------------------------------- 표 분류 */
   function classify(table) {
     var headers = table.headers || [];
-    var scores = {};
+    var scores = {}, matches = {}, strong = {};
     DEPTS.forEach(function (d) {
-      scores[d] = 0;
+      scores[d] = 0; matches[d] = 0; strong[d] = 0;
       FIELDS[d].forEach(function (f) {
         var idx = detectColumn(headers, f.syn);
-        if (idx >= 0) scores[d] += headerScore(headers[idx], f.syn) + 1;
+        if (idx >= 0) {
+          var sc = headerScore(headers[idx], f.syn);
+          scores[d] += sc + 1;
+          matches[d] += 1;
+          if (sc >= 3) strong[d] += 1;
+        }
       });
     });
-    /* 날짜·차원 열만 있는 표는 점수를 낮춘다 */
+    /*
+     * 부서 데이터로 볼 조건: 그 부서 지표 열이 2개 이상이고,
+     * 그중 하나는 이름이 정확히 맞아야 한다.
+     * (지점·품목·매출·수량 같은 일반 표를 부서 표로 끌어들이지 않기 위한 기준)
+     */
     var role = 'marketing', best = -1;
     DEPTS.forEach(function (d) {
-      if (scores[d] > best) { best = scores[d]; role = d; }
+      var qualified = matches[d] >= 2 && strong[d] >= 1;
+      var sc = qualified ? scores[d] : 0;
+      if (sc > best) { best = sc; role = d; }
     });
     if (best <= 0) role = '';
-    return { role: role, scores: scores, confidence: best >= 6 ? 'high' : best >= 3 ? 'mid' : best > 0 ? 'low' : 'none' };
+    return { role: role, scores: scores, matches: matches, confidence: best >= 8 ? 'high' : best >= 5 ? 'mid' : best > 0 ? 'low' : 'none' };
   }
 
   function buildMapping(table, role) {
@@ -148,12 +159,8 @@
   function toTable(name, matrix) {
     var rows = matrix.filter(function (r) { return r.some(function (c) { return String(c).trim() !== ''; }); });
     if (!rows.length) return null;
-    /* 헤더 행: 앞 5행 중 비어있지 않은 칸이 가장 많은 행 */
-    var headIdx = 0, best = -1;
-    for (var i = 0; i < Math.min(5, rows.length); i++) {
-      var filled = rows[i].filter(function (c) { return String(c).trim() !== ''; }).length;
-      if (filled > best) { best = filled; headIdx = i; }
-    }
+    /* 헤더 행: 위쪽 제목·메모 행을 건너뛰고 실제 열 이름 행을 고른다 */
+    var headIdx = C.pickHeaderRow(rows, 10);
     var headers = rows[headIdx].map(function (h, i) { return String(h).trim() || ('열' + (i + 1)); });
     /* 중복 헤더 정리 */
     var seen = {};
@@ -168,7 +175,22 @@
       return out;
     });
     if (!body.length) return null;
-    return { name: name, headers: headers, rows: body, source: name };
+    var title = headIdx > 0 ? rows.slice(0, headIdx).map(function (r) {
+      return r.filter(function (c) { return String(c).trim() !== ''; }).join(' ');
+    }).filter(Boolean).join(' · ') : '';
+    return { name: name, headers: headers, rows: body, source: name, title: title, headerRow: headIdx + 1 };
+  }
+
+  /** JSON 값 → 표 (중첩 객체는 점 표기로 펼친다) */
+  function flattenObject(obj, prefix, out) {
+    Object.keys(obj || {}).forEach(function (k) {
+      var v = obj[k];
+      var key = prefix ? prefix + '.' + k : k;
+      if (v && typeof v === 'object' && !Array.isArray(v)) flattenObject(v, key, out);
+      else if (Array.isArray(v)) out[key] = v.map(function (x) { return (x && typeof x === 'object') ? JSON.stringify(x) : x; }).join(' | ');
+      else out[key] = (v === null || v === undefined) ? '' : v;
+    });
+    return out;
   }
 
   function parseTextTables(name, text) {
@@ -177,35 +199,47 @@
     var ext = name.split('.').pop().toLowerCase();
 
     if (ext === 'json') {
+      var data;
       try {
-        var data = JSON.parse(t);
-        if (Array.isArray(data)) {
-          var sample = data[0];
-          if (sample && typeof sample === 'object') {
-            var keys = [];
-            data.forEach(function (o) { Object.keys(o).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); }); });
-            return [{ name: name, headers: keys, rows: data.map(function (obj) { return keys.map(function (k) { return obj[k] === undefined || obj[k] === null ? '' : obj[k]; }); }), source: name }];
-          }
-        }
-        if (data && typeof data === 'object') {
-          var tables = [];
-          Object.keys(data).forEach(function (k) {
-            var v = data[k];
-            if (Array.isArray(v)) {
-              var arr = parseTextTables(k, JSON.stringify(v));
-              tables = tables.concat(arr);
-            }
-          });
-          if (tables.length) return tables;
-        }
+        data = JSON.parse(t);
       } catch (e) {
         throw new Error('JSON 을 해석하지 못했습니다 — ' + e.message);
+      }
+      if (Array.isArray(data)) {
+        if (!data.length) return [];
+        var sample = data[0];
+        if (sample && typeof sample === 'object' && !Array.isArray(sample)) {
+          var keys = [];
+          data.forEach(function (o) { Object.keys(o || {}).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); }); });
+          return [{
+            name: name, source: name,
+            headers: keys,
+            rows: data.map(function (obj) {
+              var flat = flattenObject(obj, '', {});
+              return keys.map(function (k) { return flat[k] === undefined || flat[k] === null ? '' : flat[k]; });
+            })
+          }];
+        }
+        /* 값만 늘어선 배열 → 한 열짜리 표 */
+        return [{ name: name, source: name, headers: ['값'], rows: data.map(function (v) { return [v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : v)]; }) }];
+      }
+      if (data && typeof data === 'object') {
+        var tables = [];
+        Object.keys(data).forEach(function (k) {
+          var v = data[k];
+          if (Array.isArray(v) && v.length) tables = tables.concat(parseTextTables(k + '.json', JSON.stringify(v)));
+        });
+        if (tables.length) return tables;
+        /* 단일 객체 → 한 행짜리 표 */
+        var flat1 = flattenObject(data, '', {});
+        var ks = Object.keys(flat1);
+        if (ks.length) return [{ name: name, source: name, headers: ks, rows: [ks.map(function (k) { return flat1[k]; })] }];
       }
       return [];
     }
 
     if (ext === 'md') {
-      var tables = [];
+      var mdTables = [];
       var blocks = t.split(/\n\s*\n/);
       blocks.forEach(function (block, bi) {
         var lines = block.split('\n').filter(function (l) { return l.indexOf('|') >= 0; });
@@ -216,39 +250,145 @@
               return l.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(function (c) { return c.trim(); });
             });
           var tbl = toTable(name + (bi ? ' #' + (bi + 1) : ''), matrix);
-          if (tbl) tables.push(tbl);
+          if (tbl && tbl.headers.length >= 2) mdTables.push(tbl);
         }
       });
-      if (tables.length) return tables;
+      if (mdTables.length) return mdTables;
     }
 
     var delim = ext === 'tsv' ? '\t' : C.detectDelimiter(t);
-    var matrix = C.parseDelimited(t, delim);
-    var table = toTable(name, matrix);
-    if (!table) throw new Error('표 구조를 찾지 못했습니다. 첫 줄에 열 이름이 있는지 확인해 주세요.');
+    var matrix2 = C.parseDelimited(t, delim);
+    /* 글 문서를 표로 착각하지 않는다 — 대부분의 줄이 같은 칸 수여야 표다 */
+    if (!looksTabular(matrix2)) return [];
+    var table = toTable(name, matrix2);
+    if (!table) return [];
+    if (table.headers.length < 2 && !isNumericColumn(table)) return [];
     return [table];
   }
 
-  /** 업로드 파일 목록 → 표 목록 (xlsx 는 비동기) */
+  function looksTabular(matrix) {
+    if (!matrix || matrix.length < 2) return false;
+    var counts = {}, modal = 0, modalN = 0;
+    matrix.forEach(function (r) {
+      var w = r.length;
+      counts[w] = (counts[w] || 0) + 1;
+      if (counts[w] > modalN) { modalN = counts[w]; modal = w; }
+    });
+    if (modal < 2) return false;
+    return modalN >= Math.max(2, Math.round(matrix.length * 0.6));
+  }
+
+  function isNumericColumn(table) {
+    if (table.rows.length < 5) return false;
+    var nums = table.rows.filter(function (r) { return C.toNumber(r[0]) !== null; }).length;
+    return nums >= table.rows.length * 0.8;
+  }
+
+  var IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'heic', 'heif', 'avif'];
+
+  function looksZipName(files) {
+    return !!(files && (ATC.xlsxRead.fileOf(files, 'xl/workbook.xml') || ATC.xlsxRead.fileOf(files, 'word/document.xml')));
+  }
+
+  /**
+   * 업로드 파일 목록 → { tables, docs, images, files, errors }
+   * · 표(.xlsx/.csv/.tsv/.json/.md/.txt/.docx 표)는 tables 로
+   * · 표가 없는 글 문서(.txt/.md/.docx)는 docs 로
+   * · 사진은 images 로 (문서에 그대로 들어간다)
+   */
   async function readFiles(files) {
-    var out = [];
-    for (var i = 0; i < files.length; i++) {
-      var f = files[i];
+    var list = Array.prototype.slice.call(files || []);
+    var result = { tables: [], docs: [], images: [], files: [], errors: [] };
+
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
       var name = f.name || ('업로드 ' + (i + 1));
-      var ext = name.split('.').pop().toLowerCase();
-      if (ext === 'xlsx' || ext === 'xlsm') {
-        if (!ATC.xlsxRead || !ATC.xlsxRead.supported) throw new Error('.xlsx 를 읽으려면 최신 브라우저가 필요합니다. CSV 로 저장해 올려 주세요.');
-        var buf = await f.arrayBuffer();
-        var sheets = await ATC.xlsxRead.readXlsx(buf);
-        sheets.forEach(function (s) { out.push({ name: name + ' · ' + s.name, headers: s.headers, rows: s.rows, source: name, sheet: s.name }); });
-      } else if (ext === 'xls') {
-        throw new Error('구형 .xls 는 지원하지 않습니다. .xlsx 또는 CSV 로 저장해 올려 주세요.');
-      } else {
-        var txt = await f.text();
-        out = out.concat(parseTextTables(name, txt));
+      var ext = (name.split('.').pop() || '').toLowerCase();
+      var info = { name: name, kind: 'text', encoding: '', size: f.size || 0, ok: true, note: '' };
+      try {
+        if (ext === 'xlsx' || ext === 'xlsm' || ext === 'xltx') {
+          if (!ATC.xlsxRead || !ATC.xlsxRead.supported) throw new Error('.xlsx 를 읽으려면 최신 브라우저가 필요합니다. CSV 로 저장해 올려 주세요.');
+          var buf = await f.arrayBuffer();
+          var sheets = await ATC.xlsxRead.readXlsx(buf);
+          sheets.forEach(function (s) {
+            result.tables.push({ name: name + ' · ' + s.name, headers: s.headers, rows: s.rows, source: name, sheet: s.name, title: s.title || '' });
+          });
+          info.kind = 'xlsx';
+          info.note = '시트 ' + sheets.length + '개';
+        } else if (ext === 'xls' || ext === 'xlsb') {
+          throw new Error('구형 .xls 는 지원하지 않습니다. Excel에서 .xlsx 또는 CSV 로 저장해 올려 주세요.');
+        } else if (ext === 'docx' || ext === 'docm') {
+          var dbuf = await f.arrayBuffer();
+          var doc = await ATC.fileRead.readDocx(dbuf);
+          doc.name = name;
+          doc.source = name;
+          result.docs.push(doc);
+          doc.tables.forEach(function (t) {
+            result.tables.push({ name: name + ' · ' + t.name, headers: t.headers, rows: t.rows, source: name, fromDoc: true, sheet: t.name, title: t.title || '' });
+          });
+          info.kind = 'docx';
+          info.note = '문단 ' + doc.paragraphs.length + '개 · 표 ' + doc.tables.length + '개';
+        } else if (ext === 'doc') {
+          throw new Error('구형 .doc 은 지원하지 않습니다. Word에서 .docx 로 저장해 올려 주세요.');
+        } else if (IMAGE_EXT.indexOf(ext) >= 0 || /^image\//.test(f.type || '')) {
+          if (!ATC.image) throw new Error('사진을 읽는 기능을 불러오지 못했습니다. 새로 고침 후 다시 시도해 주세요.');
+          var img = await ATC.image.fromFile(f);
+          result.images.push(img);
+          info.kind = 'image';
+          info.note = img.width + '×' + img.height + ' 사진';
+        } else {
+          var buf2 = await f.arrayBuffer();
+          var bytes2 = new Uint8Array(buf2);
+          /* 확장자가 틀려도 실제 내용으로 판별한다 */
+          if (ATC.fileRead.isZip(bytes2)) {
+            var zfiles = await ATC.xlsxRead.unzip(bytes2);
+            if (ATC.xlsxRead.fileOf(zfiles, 'xl/workbook.xml')) {
+              var sheets2 = await ATC.xlsxRead.readXlsx(bytes2);
+              sheets2.forEach(function (s) {
+                result.tables.push({ name: name + ' · ' + s.name, headers: s.headers, rows: s.rows, source: name, sheet: s.name, title: s.title || '' });
+              });
+              info.kind = 'xlsx';
+            } else if (ATC.xlsxRead.fileOf(zfiles, 'word/document.xml')) {
+              var doc2 = await ATC.fileRead.readDocx(bytes2);
+              doc2.name = name; doc2.source = name;
+              result.docs.push(doc2);
+              doc2.tables.forEach(function (t) {
+                result.tables.push({ name: name + ' · ' + t.name, headers: t.headers, rows: t.rows, source: name, fromDoc: true, sheet: t.name, title: t.title || '' });
+              });
+              info.kind = 'docx';
+            } else {
+              throw new Error('압축(ZIP) 파일이라 표로 읽을 수 없습니다. Excel·Word 파일이면 그대로, 표라면 CSV 로 저장해 올려 주세요.');
+            }
+          } else if (ATC.fileRead.looksBinary(bytes2)) {
+            throw new Error('글자로 읽을 수 없는 파일입니다(사진·압축·실행 파일 등). Excel·Word·CSV·TXT·사진 파일을 올려 주세요.');
+          } else {
+            var dec = ATC.fileRead.decodeText(bytes2);
+            var txt = dec.text;
+            info.encoding = dec.encoding;
+            if (!txt.trim()) throw new Error('파일 내용이 비어 있습니다.');
+            var tables2 = parseTextTables(name, txt);
+            if (tables2.length) {
+              tables2.forEach(function (t) { result.tables.push(t); });
+              info.kind = 'table';
+              info.note = '행 ' + tables2.reduce(function (a, t) { return a + t.rows.length; }, 0) + '개';
+            } else {
+              var docText = ATC.fileRead.textDoc(name, txt);
+              docText.source = name;
+              docText.name = name;
+              result.docs.push(docText);
+              info.kind = 'doc';
+              info.note = '문단 ' + docText.paragraphs.length + '개';
+            }
+          }
+        }
+      } catch (e) {
+        info.ok = false;
+        info.error = e.message || String(e);
+        result.errors.push({ name: name, message: info.error });
       }
+      result.files.push(info);
     }
-    return out;
+    return result;
   }
 
   /* ----------------------------------------------------- 표 → 부서별 지표 */

@@ -176,6 +176,42 @@
     return neg && n > 0 ? -n : n;
   }
 
+  /**
+   * 표에서 머리글 행 찾기 — 위쪽 제목 행(병합 셀·한 칸 문장)을 건너뛴다.
+   * 점수: 채워진 칸 · 글자 칸 수가 많고, 바로 아래 행도 비슷하게 채워진 행을 고른다.
+   */
+  function pickHeaderRow(rows, maxScan) {
+    var limit = Math.min(maxScan || 12, rows.length);
+    var best = 0, bestScore = -1e9;
+    for (var i = 0; i < limit; i++) {
+      var row = rows[i] || [];
+      var filled = 0, textLike = 0, nums = 0, uniq = {}, dup = 0;
+      for (var c = 0; c < row.length; c++) {
+        var s = String(row[c] === null || row[c] === undefined ? '' : row[c]).trim();
+        if (!s) continue;
+        filled += 1;
+        if (uniq[s]) dup += 1; else uniq[s] = 1;
+        if (toNumber(s) === null) textLike += 1; else nums += 1;
+      }
+      if (!filled) continue;
+      var nextFilled = 0;
+      if (i + 1 < rows.length) {
+        var nx = rows[i + 1] || [];
+        for (var j = 0; j < nx.length; j++) {
+          if (String(nx[j] === null || nx[j] === undefined ? '' : nx[j]).trim() !== '') nextFilled += 1;
+        }
+      }
+      var score = filled * 3 + textLike - nums;
+      if (nextFilled >= Math.max(2, Math.round(filled * 0.5))) score += 2;
+      else score -= 5;
+      if (filled === 1 && row.length > 2) score -= 2;   /* 한 칸짜리 제목/메모 행 */
+      if (dup > filled / 2) score -= 1;                  /* 같은 값이 반복되는 데이터 행 */
+      if (i < 3) score += 0.5;                           /* 동점이면 위쪽 행 */
+      if (score > bestScore) { bestScore = score; best = i; }
+    }
+    return best;
+  }
+
   function isDateLike(v) {
     var s = String(v || '').trim();
     return /^\d{4}[-./]\d{1,2}([-./]\d{1,2})?$/.test(s) ||
@@ -230,6 +266,7 @@
     parseDelimited: parseDelimited,
     detectDelimiter: detectDelimiter,
     toNumber: toNumber,
+    pickHeaderRow: pickHeaderRow,
     isDateLike: isDateLike,
     parseDate: parseDate,
     monthKey: monthKey,

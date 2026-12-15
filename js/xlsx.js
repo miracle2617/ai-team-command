@@ -549,7 +549,13 @@
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels + '</Relationships>';
   }
 
-  function contentTypes(sheets, charts, tableParts, pivots) {
+  function contentTypes(sheets, charts, tableParts, pivots, mediaParts) {
+    var imgDefaults = '';
+    var exts = {};
+    (mediaParts || []).forEach(function (m) { exts[m.name.split('.').pop()] = 1; });
+    if (exts.jpg) imgDefaults += '<Default Extension="jpg" ContentType="image/jpeg"/>';
+    if (exts.png) imgDefaults += '<Default Extension="png" ContentType="image/png"/>';
+    if (exts.gif) imgDefaults += '<Default Extension="gif" ContentType="image/gif"/>';
     var overrides = sheets.map(function (s, i) {
       return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
     }).join('');
@@ -573,6 +579,7 @@
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
       '<Default Extension="xml" ContentType="application/xml"/>' +
+      imgDefaults +
       '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
       overrides +
       '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
@@ -621,6 +628,7 @@
     worksheet: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet',
     styles: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles',
     drawing: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing',
+    image: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image',
     chart: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart',
     table: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/table',
     pivotTable: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable',
@@ -637,6 +645,7 @@
     var adv = ATC.xlsxAdv;
     var charts = (workbook.charts || []).slice();
     var pivots = (workbook.pivots || []).slice();
+    var pictures = (workbook.pictures || []).slice();
     var sheets = (workbook.sheets || []).map(function (s) {
       return Object.assign({}, s, { name: sheetSafeName(s.name || s.title, used) });
     });
@@ -645,7 +654,14 @@
     }
 
     /* 1) 시트별로 들어갈 파트를 모으고 관계 ID 를 미리 배정한다 */
-    var perSheet = sheets.map(function () { return { charts: [], tables: [], pivots: [], rIds: {} }; });
+    var perSheet = sheets.map(function () { return { charts: [], tables: [], pivots: [], pictures: [], rIds: {} }; });
+    var mediaParts = [];
+    pictures.forEach(function (p, pi) {
+      p.__mediaIndex = mediaParts.length + 1;
+      p.mediaName = 'image' + p.__mediaIndex + '.' + (p.ext || 'jpg');
+      mediaParts.push({ name: 'xl/media/' + p.mediaName, data: p.bytes });
+      perSheet[p.sheetIndex || 0].pictures.push(p);
+    });
     charts.forEach(function (ch) {
       var i = ch.sheetIndex || 0;
       ch.__chartIndex = charts.indexOf(ch) + 1;
@@ -669,7 +685,7 @@
     sheets.forEach(function (s, i) {
       var rels = {};
       var n = 1;
-      if (perSheet[i].charts.length) { rels.drawing = 'rId' + n++; }
+      if (perSheet[i].charts.length || (perSheet[i].pictures || []).length) { rels.drawing = 'rId' + n++; }
       perSheet[i].tables.forEach(function (t) { t.rId = 'rId' + n++; });
       perSheet[i].pivots.forEach(function (p) { p.rId = 'rId' + n++; });
       s.__relIds = rels;
@@ -702,24 +718,30 @@
       });
     });
 
-    /* 4) 차트 + 드로잉 — 시트마다 하나의 드로잉에 여러 차트를 얹는다 */
+    /* 4) 차트·사진 + 드로잉 — 시트마다 하나의 드로잉에 여러 개를 얹는다 */
     sheets.forEach(function (s, i) {
       var list = perSheet[i].charts;
-      if (!list.length) return;
+      var pics = perSheet[i].pictures || [];
+      if (!list.length && !pics.length) return;
       var anchors = [];
       var meta = s.__rows || { first: 2, last: 12 };
       list.forEach(function (ch, k) {
-        var srcSheet = ch.sourceSheet ? sheets[sheets.indexOf(sheets.filter(function (x) { return x.name === ch.sourceSheet; })[0])] : s;
-        var srcName = ch.sourceSheet || s.name;
         var srcMeta = ch.srcRows || (ch.sourceSheet ? null : meta) || { first: 2, last: 12 };
         var first = ch.firstRow || (srcMeta && srcMeta.first) || 2;
         var last = ch.lastRow || (srcMeta && srcMeta.last) || 12;
-        files.push({ name: 'xl/charts/chart' + ch.__chartIndex + '.xml', data: adv.chartXml(ch, srcName, first, last) });
+        files.push({ name: 'xl/charts/chart' + ch.__chartIndex + '.xml', data: adv.chartXml(ch, ch.sourceSheet || s.name, first, last) });
         var anchor = ch.anchor || {
           from: { col: 0, row: (meta.last || 12) + 2 + k * 19 },
           to: { col: 8, row: (meta.last || 12) + 2 + k * 19 + 17 }
         };
-        anchors.push({ rId: 'rId' + (k + 1), name: ch.title || ('차트 ' + (k + 1)), from: anchor.from, to: anchor.to });
+        anchors.push({ kind: 'chart', rId: 'rId' + (k + 1), name: ch.title || ('차트 ' + (k + 1)), from: anchor.from, to: anchor.to });
+      });
+      pics.forEach(function (p, k) {
+        anchors.push({
+          kind: 'pic', rId: 'rId' + (list.length + k + 1), name: p.name || ('사진 ' + (k + 1)),
+          from: p.anchor && p.anchor.from ? p.anchor.from : { col: 0, row: (meta.last || 12) + 2 + (list.length + k) * 21 },
+          to: p.anchor && p.anchor.to ? p.anchor.to : { col: 6, row: (meta.last || 12) + 22 + (list.length + k) * 21 }
+        });
       });
       var dIdx = i + 1;
       files.push({ name: 'xl/drawings/drawing' + dIdx + '.xml', data: adv.drawingXml(anchors) });
@@ -727,7 +749,9 @@
         name: 'xl/drawings/_rels/drawing' + dIdx + '.xml.rels',
         data: adv.rels(list.map(function (ch, k) {
           return { id: 'rId' + (k + 1), type: REL.chart, target: '../charts/chart' + ch.__chartIndex + '.xml' };
-        }))
+        }).concat(pics.map(function (p, k) {
+          return { id: 'rId' + (list.length + k + 1), type: REL.image, target: '../media/' + p.mediaName };
+        })))
       });
       s.__drawingFile = dIdx;
       s.__anchors = anchors;
@@ -753,7 +777,7 @@
     });
 
     var head = [
-      { name: '[Content_Types].xml', data: contentTypes(sheets, charts, tableParts, pivots) },
+      { name: '[Content_Types].xml', data: contentTypes(sheets, charts, tableParts, pivots, mediaParts) },
       { name: '_rels/.rels', data: rootRels() },
       { name: 'xl/workbook.xml', data: workbookXml(sheets, pivots) },
       { name: 'xl/_rels/workbook.xml.rels', data: workbookRels(sheets, pivots) },
@@ -762,6 +786,7 @@
     files = head.concat(files);
     files.push({ name: 'docProps/core.xml', data: coreXml(workbook.title) });
     files.push({ name: 'docProps/app.xml', data: appXml() });
+    mediaParts.forEach(function (m) { files.push(m); });
     return ATC.zip.zip(files);
   }
 
