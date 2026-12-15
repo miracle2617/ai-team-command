@@ -561,7 +561,7 @@
 
   function summarySlide(deck, page, total) {
     var s = [];
-    s = s.concat(slideHeader('EXECUTIVE SUMMARY · 오늘의 결론', deck.summaryTitle || '오늘의 결론', page, total, deck.footer));
+    s = s.concat(slideHeader((deck.summaryKicker || 'EXECUTIVE SUMMARY') + ' · ' + (deck.summaryTitle || '오늘의 결론'), deck.summaryTitle || '오늘의 결론', page, total, deck.footer));
     s.push(textBox(nid(), inch(0.62), inch(1.95), inch(12.1), inch(0.72),
       [para(C.truncate(deck.lead || '', 190), { size: 12, color: T.ink, line: 1.45 })], {}));
     s = s.concat(kpiCards(deck.kpis || [], inch(0.62), inch(2.85), inch(12.1), inch(1.35)));
@@ -569,7 +569,7 @@
     var points = (deck.summaryPoints || []).slice(0, 3);
     if (points.length) {
       s.push(textBox(nid(), inch(0.62), inch(4.55), inch(4), inch(0.24),
-        [para('이번 점검에서 확인한 것', { size: 9, color: T.accentText, bold: true })], {}));
+        [para(deck.summaryPointsLabel || '이번 점검에서 확인한 것', { size: 9, color: T.accentText, bold: true })], {}));
       points.forEach(function (p, i) {
         var y = inch(4.92) + i * inch(0.56);
         if (T.rounded) {
@@ -806,6 +806,8 @@
       typeLabel: report.typeLabel,
       sourceLabel: report.sourceLabel,
       summaryTitle: report.summaryTitle,
+      summaryKicker: report.summaryKicker,
+      summaryPointsLabel: report.summaryPointsLabel,
       summaryPoints: report.summaryPoints || [],
       closing: report.closing || null,
       footer: report.footer || 'AI TEAM COMMAND · 12 AI 에이전트 전사 운영 점검',

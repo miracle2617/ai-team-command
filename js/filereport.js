@@ -50,11 +50,11 @@
       var re = new RegExp('([가-힣A-Za-z][가-힣A-Za-z0-9·]*(?: [가-힣A-Za-z][가-힣A-Za-z0-9·]*){0,3})\\s*[:：]?\\s*([+-]?\\d[\\d,]*(?:\\.\\d+)?)\\s*(' + NUM_UNIT + ')', 'g');
       var m;
       while ((m = re.exec(flat)) !== null) {
-        var label = s(m[1])
-          .replace(/^(그리고|또한|이는|한편|다만|특히|즉|및|그|이|저|약|총|현재|지난|올해|내년|작년|전년|동기|대비)\s+/, '')
-          .replace(/(은|는|이|가|을|를|의|에서|으로|로|와|과|도)$/, '')
-          .replace(/\s+/g, ' ')
-          .trim();
+        var rawLabel = s(m[1]).replace(/^(그리고|또한|이는|한편|다만|특히|즉|및|그|이|저|약|총|현재|지난|올해|내년|작년|전년|동기|대비)\s+/, '');
+        var label = rawLabel.replace(/\s+/g, ' ').trim();
+        if (!/(물가|증가|평가|국가|시가|단가|최저가|최고가|공급가|사이|놀이|길이|높이)$/.test(label)) {
+          label = label.replace(/(은|는|이|가|을|를|의|에서|으로|로|와|과|도)$/, '').trim();
+        }
         while (NUM_STOP.test(label)) {
           var sp = label.indexOf(' ');
           if (sp < 0) { label = ''; break; }
@@ -68,7 +68,7 @@
         var key = label + '|' + num + '|' + unit;
         if (seen[key]) continue;
         seen[key] = 1;
-        out.push({ label: label, value: num, unit: unit, text: label + ' ' + num + unit });
+        out.push({ label: label, value: num, unit: unit, text: label + ' ' + num + unit, metricList: /·/.test(flat) });
       }
     });
     return out;
@@ -220,20 +220,28 @@
 
   /** 수치 후보 → 발표용 지표 4개 (문장이 아니라 지표 이름만) */
   function pickKpis(nums) {
-    var VERB = /(힘입어|예상|전망|들어설|가능|늘어|줄어|올라|내려|그칠|웃돕|이어져|보입니다|입니다|합니다|했습니다)/;
+    var VERB = /(힘입어|예상|전망|들어설|가능|늘어|줄어|올라|내려|그칠|웃돕|이어져|보입니다|입니다|합니다|했습니다|인하|상승|하락|차지|기록|달성|확대|축소|감소|증가|유지)/;
     var PARTICLE = /^(로|으로|는|은|가|이|에|에서|과|와|도|만|보다|까지|부터|및)\s+/;
+    function stripEnd(x) {
+      if (/(물가|증가|평가|국가|시가|단가|최저가|최고가|공급가|사이|놀이|길이|높이)$/.test(x)) return x;
+      return x.replace(/(으로|로|은|는|이|가|을|를|의|에서|와|과|도|만)$/, '');
+    }
     function cleanLabel(t) {
       var x = s(t).replace(PARTICLE, '').trim();
       x = x.replace(/^(그|이|저|그리고|또한|다만|특히|즉|한편|약|총|현재)\s+/, '').trim();
-      return x;
+      return stripEnd(x);
     }
     var scored = [];
     nums.forEach(function (n) {
       var label = cleanLabel(n.label);
       if (!label || label.length < 2) return;
       if (VERB.test(label)) return;
+      if (/^(회|율|로|는|은|이|가|를|을|에|와|과)\s/.test(label)) return;
+      if (/·/.test(label)) return;
+      if (/(인|한|된|할|될|는|은)$/.test(label) && label.length <= 6) return;
       var score = 0;
-      if (/%|퍼센트/.test(n.unit)) score += 3;
+      if (n.metricList) score += 3;
+      if (/%|퍼센트/.test(n.unit)) score += 2;
       if (/원|억|달러/.test(n.unit)) score += 2;
       if (/^\d{4}년/.test(label) || /년$/.test(label)) score -= 2;
       if (label.length <= 10) score += 1;
@@ -289,7 +297,7 @@
     var conclusionSec = briefs.filter(function (b) { return /결론|제언|시사점|전망|다음\s*단계|개선|실행/i.test(b.heading); }).slice(-1)[0] || null;
 
     var numberLines = briefs.map(function (b) { return (b.bullets || []).join('\n'); }).join('\n');
-    var nums = keyNumbers(numberLines.length ? numberLines : s(main.text));
+    var nums = keyNumbers(s(main.text) || numberLines);
     var kpis = pickKpis(nums);
 
     var summaryPoints = [];
@@ -353,6 +361,8 @@
       lead: plan.lead,
       typeLabel: '문서 요약',
       summaryTitle: '핵심 요약',
+      summaryKicker: 'DOCUMENT SUMMARY',
+      summaryPointsLabel: plan.fileName + ' 에서 읽은 핵심',
       kpis: plan.kpis.length ? plan.kpis : [{ label: '문서', value: plan.kind.toUpperCase(), unit: '', note: plan.fileName }],
       summaryPoints: plan.summaryPoints,
       sections: sections,
@@ -656,10 +666,11 @@
 
     /* 5) 라벨 — 프롬프트에 적힌 말을 우선한다 (…이면 합격 같은 문장 대응) */
     function cleanLabel(v) {
-      return s(v)
-        .replace(/^(이면|면|은|는|이|가|을|를|의|으로|로)\s*/, '')
-        .replace(/(으로|로|은|는|이|가|을|를|의|에서|와|과)$/, '')
-        .replace(/[^가-힣A-Za-z0-9]$/, '');
+      var x = s(v).replace(/^(이면|면|은|는|이|가|을|를|의|으로|로)\s*/, '');
+      if (!/(물가|증가|평가|국가|시가|단가|최저가|최고가|공급가|사이|놀이|길이|높이)$/.test(x)) {
+        x = x.replace(/(으로|로|은|는|이|가|을|를|의|에서|와|과)$/, '');
+      }
+      return x.replace(/[^가-힣A-Za-z0-9]$/, '');
     }
     var passLabel = '합격', failLabel = '불합격';
     if (rule && rule.passLabel) {
@@ -1332,6 +1343,8 @@
       lead: '원본 표에 요청하신 계산을 더해 정리했습니다.',
       typeLabel: '업무 처리',
       summaryTitle: '요약',
+      summaryKicker: 'WORK RESULT',
+      summaryPointsLabel: '요청과 처리 결과',
       kpis: [
         { label: '원본 행', value: C.fmtNum(t.rows.length), unit: '행', note: '열 ' + t.headers.length + '개' },
         { label: '대상', value: C.truncate(t.targetName, 10), unit: '', note: t.threshold === null ? '' : t.threshold + ' 이상' },
