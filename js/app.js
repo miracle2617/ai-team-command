@@ -353,7 +353,7 @@
       '<div class="page-head"><h1>확인이 필요한 점</h1><p>「' + h(g.main.name) + '」에서 계산한 결과입니다. 집중도·추세·이상치·빈 칸·중복을 차례로 확인했습니다.</p></div>' +
       '<div class="jev card"><div class="jev-head"><span class="jev-badge">DATA</span><div><h2>표 데이터 점검</h2><p>' + h(state.brief.verdictLine) + '</p></div></div>' +
       '<div class="jev-stats"><div><b>' + g.insights.length + '</b><span>찾은 점</span></div>' +
-      '<div><b>' + g.insights.filter(function (x) { return x.severity === 'high'; }).length + '</b><span>오늘 확인 권장</span></div>' +
+      '<div><b>' + g.insights.filter(function (x) { return x.severity !== 'low'; }).length + '</b><span>확인 필요</span></div>' +
       '<div><b>' + C.fmtNum(g.rows) + '</b><span>읽은 행</span></div></div></div>' +
       g.insights.map(function (x, i) {
         var pr = (state.proposals || []).filter(function (p) { return p.gapId === x.id || p.insightId === x.id; })[0];
