@@ -749,3 +749,6 @@ tr:last-child td { border-bottom: 0; }
 .prompt-rules pre.code.block { display: block; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; color: var(--text-2); background: var(--panel-3); padding: 12px; border-radius: 8px; margin: 4px 0 10px; line-height: 1.6; }
 
 .preview-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 4px; flex-wrap: wrap; }
+
+.sheet-table td, .sheet-table th { overflow: hidden; text-overflow: ellipsis; }
+.sheet-table td[style*="normal"] { overflow: visible; }

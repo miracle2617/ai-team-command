@@ -754,7 +754,11 @@
               return '<div><span>' + h(it.label) + '</span><b>' + h(it.value) + '</b></div>';
             }).join('') + '</div>';
             if (b.t === 'table') {
-              return '<div class="table-wrap"><table><thead><tr>' + (b.cols || []).map(function (c) {
+              var colsDef = b.cols || [];
+              var totalW = colsDef.reduce(function (a, c) { return a + (c.width || 12); }, 0) || 1;
+              return '<div class="table-wrap"><table class="sheet-table" style="table-layout:fixed"><colgroup>' +
+                colsDef.map(function (c) { return '<col style="width:' + ((c.width || 12) / totalW * 100).toFixed(1) + '%">'; }).join('') +
+                '</colgroup><thead><tr>' + colsDef.map(function (c) {
                 return '<th class="' + (c.type === 'number' || c.type === 'pct' || c.type === 'decimal' ? 'num' : '') + '">' + h(c.label) + '</th>';
               }).join('') + '</tr></thead><tbody>' +
                 (b.rows || []).map(function (row) {
@@ -767,7 +771,7 @@
                     } else if (typeof v === 'number') {
                       v = c.type === 'pct' ? (v * 100).toFixed(1) + '%' : (c.type === 'decimal' ? C.fmtNum(v, 1) : C.fmtNum(v));
                     }
-                    return '<td class="' + (c.type === 'number' || c.type === 'pct' || c.type === 'decimal' ? 'num' : '') + '">' + h(v === null || v === undefined ? '' : v) + '</td>';
+                    return '<td class="' + (c.type === 'number' || c.type === 'pct' || c.type === 'decimal' ? 'num' : '') + '"' + (c.wrap ? ' style="white-space:normal;word-break:break-word"' : '') + '>' + h(v === null || v === undefined ? '' : v) + '</td>';
                   }).join('') + '</tr>';
                 }).join('') + '</tbody></table></div>';
             }
