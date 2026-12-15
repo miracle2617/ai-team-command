@@ -100,7 +100,8 @@ def check_pptx(path):
 
 def main():
     fail = 0
-    files = sorted(glob.glob(os.path.join(DOCS, '*')))
+    docs = sys.argv[1] if len(sys.argv) > 1 else DOCS
+    files = sorted(glob.glob(os.path.join(docs, '*')))
     for path in files:
         name = os.path.basename(path)
         ext = name.rsplit('.', 1)[-1]

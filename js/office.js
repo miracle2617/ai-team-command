@@ -407,8 +407,13 @@
     };
   }
 
+  /** 고른 디자인 팩(60종)을 그대로 먹여 PPTX 를 만든다 */
+  function pptDesignOf(state) {
+    return (ATC.design && ATC.design.current) ? ATC.design.current(state) : null;
+  }
+
   function pptx(state) {
-    return ATC.pptx.build(pptModel(state));
+    return ATC.pptx.build(pptModel(state), pptDesignOf(state));
   }
 
   /* ---------------------------------------------------------------- 메일 */
@@ -425,7 +430,7 @@
     var prompt = state.mode === 'prompt';
     if (kind === 'xlsx') return { bytes: prompt ? ATC.xlsx.build({ title: state.prompt.title, sheets: promptExcelSheets(state) }) : xlsx(state), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx', label: 'Excel' };
     if (kind === 'docx') return { bytes: prompt ? ATC.docx.build(promptDocModel(state)) : docx(state), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx', label: 'Word' };
-    if (kind === 'pptx') return { bytes: prompt ? ATC.pptx.build(promptPptModel(state)) : pptx(state), mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx', label: 'PowerPoint' };
+    if (kind === 'pptx') return { bytes: prompt ? ATC.pptx.build(promptPptModel(state), pptDesignOf(state)) : pptx(state), mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx', label: 'PowerPoint' };
     return null;
   }
 
@@ -791,6 +796,7 @@
     excelSheets: excelSheets,
     docModel: docModel,
     pptModel: pptModel,
+    pptDesignOf: pptDesignOf,
     tasksOf: tasksOf,
     deptRows: deptRows,
     build: build,

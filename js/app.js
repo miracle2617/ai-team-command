@@ -52,6 +52,10 @@
     connectors: {},
     settings: { theme: 'dark', aiBase: 'https://api.openai.com/v1', aiModel: 'gpt-4o-mini', aiKey: '', autoTime: '08:30' },
     docEdits: {},
+    pptDesign: (ATC.design && ATC.design.defaultId()) || null,
+    pkPanel: false,
+    pkQuery: '',
+    pkGroup: 'all',
     running: false
   };
 
@@ -62,6 +66,7 @@
         profile: state.profile,
         settings: state.settings,
         connectors: state.connectors,
+        pptDesign: state.pptDesign,
         theme: document.documentElement.getAttribute('data-theme')
       }));
     } catch (e) { /* 저장 공간이 없어도 화면은 계속 동작한다 */ }
@@ -74,6 +79,7 @@
       if (saved.profile) state.profile = Object.assign({}, DEFAULT_PROFILE, saved.profile);
       if (saved.settings) state.settings = Object.assign(state.settings, saved.settings);
       if (saved.connectors) state.connectors = saved.connectors;
+      if (saved.pptDesign && ATC.design.get(saved.pptDesign)) state.pptDesign = saved.pptDesign;
       if (saved.theme) document.documentElement.setAttribute('data-theme', saved.theme);
     } catch (e) { /* 무시 */ }
   }
@@ -155,7 +161,7 @@
   function fitPpt() {
     document.querySelectorAll('.ppt-frame').forEach(function (f) {
       var s = f.clientWidth / 1280;
-      var c = f.querySelector('.ppt-canvas');
+      var c = f.querySelector('.pk-canvas') || f.querySelector('.ppt-canvas');
       if (c) c.style.transform = 'scale(' + s + ')';
       f.style.height = Math.round(f.clientWidth * 0.5625) + 'px';
     });
@@ -558,10 +564,12 @@
       }).join('') + '</div>' +
       '<div class="doc-toolbar">' +
       '<button class="btn primary" data-act="download" data-v="' + tab + '">' + (tab === 'mail' ? '메일 초안 복사' : '내려받기 (.') + (tab === 'mail' ? '' : tab) + (tab === 'mail' ? '' : ')') + '</button>' +
+      (tab === 'pptx' ? '<button class="btn ghost" data-act="design-toggle">디자인 바꾸기</button>' : '') +
       (state.settings.aiKey ? '<button class="btn ghost" data-act="ai-polish">문장 다듬기 (AI)</button>' : '') +
       (tab === 'mail' ? '<button class="btn ghost" data-act="mail-copy">본문 복사</button><button class="btn ghost" data-act="gmail">Gmail 작성 창</button><button class="btn ghost" data-act="mailto">메일 앱</button><button class="btn ghost" data-act="connector-open" data-v="gmail">연결해서 바로 보내기</button>' : '') +
       '<span class="muted small">' + (tab === 'docx' ? '제목과 요약은 미리보기에서 직접 고칠 수 있어요' : tab === 'pptx' ? '네이티브 표 · 16:9 · 페이지 번호 포함' : tab === 'xlsx' ? '수식 · 서식 · 자동 필터 · 틀 고정 포함' : '받는 사람은 고급 설정에서 바꿀 수 있어요') + '</span>' +
       '</div>' +
+      (tab === 'pptx' ? pptPickerHtml() : '') +
       '<div class="doc-preview">' + (tab === 'docx' ? docPreview(models.doc) : tab === 'pptx' ? pptPreview(models.ppt) : tab === 'xlsx' ? xlsxPreview(models.excel) : mailPreview(models.mail)) + '</div>' +
       '<div class="card log-card"><div class="card-head"><h2>실행 기록</h2><span class="muted small">실제로 누른 것만 기록합니다</span></div>' +
       (state.log.length ? '<ul class="log">' + state.log.map(function (l) { return '<li><time>' + h(l.time) + '</time><span class="log-' + h(l.kind) + '">' + h(l.text) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">아직 기록이 없습니다.</p>') +
@@ -700,46 +708,219 @@
       '</div></div>';
   }
 
+  /* ============================================================ PPT 디자인
+     60종 디자인 팩 선택기 + 미리보기.
+     미리보기 CSS 변수와 .pptx 테마가 같은 토큰(palette/style)을 읽는다. */
+  var PK = ATC.design;
+
+  function fontShort(pack) {
+    var t = String((pack.font && pack.font.label) || '').split(' · ')[0];
+    return t ? C.truncate(t, 22) : '기본 글꼴';
+  }
+
+  function pkSwatches(pack) {
+    var p = pack.palette;
+    var cols = [p.bg, p.surface, p.ink, p.accent, p.accent2];
+    return '<span class="pk-swatches" aria-hidden="true">' + cols.map(function (c) {
+      return '<i style="background:#' + c + '"></i>';
+    }).join('') + '</span>';
+  }
+
+  function pkCardHtml(pack) {
+    var active = PK.current(state).id === pack.id;
+    return '<button type="button" class="pk-card' + (active ? ' active' : '') + '" data-act="design-pick" data-v="' + h(pack.id) + '" aria-pressed="' + (active ? 'true' : 'false') + '">' +
+      '<span class="pk-thumb"><img src="' + h(pack.thumb) + '" alt="' + h(pack.name) + ' 표지 예시" loading="lazy" decoding="async"></span>' +
+      '<span class="pk-card-txt"><b>' + h(pack.name) + '</b>' +
+      '<em>' + h(PK.groupLabel(pack.group)) + ' · ' + (pack.mode === 'dark' ? '다크' : '라이트') + ' · ' + h(fontShort(pack)) + '</em>' +
+      pkSwatches(pack) + '</span>' +
+      (pack.recommended ? '<span class="pk-flag">추천</span>' : '') +
+      (active ? '<span class="pk-check" aria-hidden="true">✓</span>' : '') +
+      '</button>';
+  }
+
+  function pkFilters() {
+    var groups = [{ id: 'all', label: '전체 60' }, { id: 'rec', label: '추천' }].concat(PK.groups());
+    return groups.map(function (g) {
+      var on = (state.pkGroup || 'all') === g.id;
+      return '<button type="button" class="pk-chip' + (on ? ' on' : '') + '" data-act="design-group" data-v="' + h(g.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + h(g.label) + '</button>';
+    }).join('');
+  }
+
+  function pkGridHtml() {
+    var items = PK.filtered({ q: state.pkQuery, group: state.pkGroup });
+    if (!items.length) {
+      return '<p class="pk-empty">조건에 맞는 디자인이 없어요. 검색어를 지우거나 「전체 60」을 눌러 보세요.</p>';
+    }
+    return items.map(pkCardHtml).join('');
+  }
+
+  function pptPickerHtml() {
+    var pack = PK.current(state);
+    var total = PK.list().length;
+    var open = !!state.pkPanel;
+    var recs = PK.list().filter(function (p) { return p.recommended; });
+    return '<section class="pk-picker" style="' + PK.cssVars(pack) + '" aria-label="PPT 디자인 선택">' +
+      '<div class="pk-head">' +
+        '<div class="pk-head-txt"><h2>PPT 디자인 <b>' + total + '종</b> <small>Github Design-Diversity</small></h2>' +
+        '<p>지금은 <b>' + h(pack.name) + '</b>로 만들어집니다. 그냥 내려받아도 되고, 마음에 안 들면 아래에서 눌러 바꾸세요.</p></div>' +
+        '<button type="button" class="btn ghost small" data-act="design-toggle" aria-expanded="' + (open ? 'true' : 'false') + '">' + (open ? '접기 ▴' : '디자인 60종 고르기 ▾') + '</button>' +
+      '</div>' +
+      '<div class="pk-current">' +
+        '<span class="pk-thumb big"><img src="' + h(pack.thumb) + '" alt="' + h(pack.name) + ' 표지 예시"></span>' +
+        '<div class="pk-current-txt">' +
+          '<span class="pk-tag">' + h(PK.groupLabel(pack.group)) + ' · ' + (pack.mode === 'dark' ? '다크' : '라이트') + '</span>' +
+          '<b>' + h(pack.name) + '</b>' +
+          '<em>글꼴 ' + h(pack.font.label || '기본') + ' · 표지 ' + h({ ink: '진한 바탕', block: '컬러 블록', rule: '룰 라인', paper: '여백형', grad: '그라디언트' }[pack.style.cover] || '기본') + '</em>' +
+          '<p>' + h(C.truncate(pack.summary || '', 110)) + '</p>' +
+          pkSwatches(pack) +
+          (pack.id !== PK.defaultId() ? '<button type="button" class="link small" data-act="design-reset">추천 디자인으로 되돌리기</button>' : '<span class="pk-default">추천 기본 디자인</span>') +
+        '</div>' +
+      '</div>' +
+      (open
+        ? '<div class="pk-panel">' +
+            '<div class="pk-tools">' +
+              '<input class="pk-search" id="pkSearch" type="search" placeholder="이름·색·분위기로 찾기 (예: 다크, 세리프, IR)" value="' + h(state.pkQuery || '') + '" aria-label="PPT 디자인 검색" autocomplete="off">' +
+              '<span class="muted small" id="pkCount">' + PK.filtered({ q: state.pkQuery, group: state.pkGroup }).length + '개</span>' +
+            '</div>' +
+            '<div class="pk-groups">' + pkFilters() + '</div>' +
+            '<div class="pk-grid" id="pkGrid">' + pkGridHtml() + '</div>' +
+          '</div>'
+        : '<div class="pk-strip">' + recs.slice(0, 6).map(pkCardHtml).join('') + '</div>') +
+      '<p class="pk-note">디자인 팩 60종은 <b>epoko77-ai/design-diversity</b>(MIT · 디자인 명세·토큰)에서 가져와 앱 안에 내장했습니다. 외부 CDN 없이 동작하고, 고른 디자인은 미리보기와 <b>.pptx</b> 파일에 똑같이 적용됩니다.</p>' +
+      '</section>';
+  }
+
+  /* 미리보기 — 실제 .pptx 와 같은 순서·구성, 같은 토큰 */
   function pptPreview(model) {
     if (!model) return '';
-    var slides = [{ type: 'cover', title: model.title, subtitle: model.subtitle, lead: model.lead }];
+    var pack = PK.current(state);
+    var st = pack.style;
+    var slides = [{ type: 'cover', title: model.title, subtitle: model.subtitle }];
     slides.push({ type: 'summary', title: model.summaryTitle || '요약', kpis: model.kpis, lead: model.lead, points: model.summaryPoints });
     (model.sections || []).forEach(function (s) { slides.push({ type: 'section', sec: s }); });
+    if (model.ab && model.ab.options && model.ab.options.length) slides.push({ type: 'ab', proposal: model.ab });
     if (model.actions && model.actions.length) slides.push({ type: 'plan', actions: model.actions });
     slides.push({ type: 'closing' });
+    var total = slides.length;
 
-    function frame(inner, i, extra) {
-      return '<div class="ppt-frame"><div class="ppt-canvas ' + (extra || '') + '">' + inner +
-        '<em class="s-page">' + (i + 1) + ' / ' + slides.length + '</em></div></div>';
+    var scope = 'pk-scope pk-v-' + st.cover + ' pk-chrome-' + st.chrome + ' pk-th-' + st.tableHead +
+      (st.rounded ? ' pk-round' : '') + (pack.mode === 'dark' ? ' pk-mode-dark' : ' pk-mode-light');
+
+    function frame(inner, i, cls) {
+      return '<div class="ppt-frame"><div class="pk-canvas ' + (cls || '') + '">' + inner +
+        '<em class="pk-page">' + (i + 1) + ' / ' + total + '</em></div></div>';
     }
-    return '<div class="ppt-note"><b>실제 PPT와 같은 순서·구성입니다.</b> 내려받으면 16:9 슬라이드에 네이티브 표·텍스트로 들어가 PowerPoint에서 바로 고칠 수 있습니다.</div>' +
-      '<div class="ppt-grid">' + slides.map(function (s, i) {
-      var i0 = i;
-      if (s.type === 'cover') {
-        return frame('<span class="s-eyebrow">AI TEAM COMMAND · ' + h(model.typeLabel || '경영 브리핑') + '</span>' +
-          '<h2>' + h(s.title) + '</h2><div class="s-rule"></div><p>' + h(s.subtitle || '') + '</p>', i0, 'cover');
+
+    function metaHtml(cls) {
+      var items = [
+        ['작성', (model.meta && model.meta.author) || ''],
+        ['기준일', model.date || ''],
+        ['데이터', model.sourceLabel || '스마트 엔진']
+      ];
+      if (cls === 'line') {
+        return '<p class="pk-meta-line">' + items.map(function (m) { return h(m[1]); }).filter(Boolean).join('   ·   ') + '</p>';
       }
-      if (s.type === 'closing') {
-        return frame('<span class="s-eyebrow">NEXT STEP</span><h2>점검은 끝났습니다. 결정만 남았습니다.</h2><p>고른 안은 담당과 기한이 붙어 실행되고, 문서와 메일로 남습니다.</p>', i0, 'cover closing');
+      return '<dl class="pk-meta">' + items.map(function (m) {
+        return '<div><dt>' + h(m[0]) + '</dt><dd>' + h(m[1]) + '</dd></div>';
+      }).join('') + '</dl>';
+    }
+
+    function headHtml(eyebrow, title, i) {
+      return '<i class="pk-topbar"></i>' +
+        '<span class="pk-eyebrow">' + h(eyebrow) + '</span>' +
+        '<span class="pk-pageno">' + (i + 1) + ' / ' + total + '</span>' +
+        '<h3 class="pk-title">' + h(title) + '</h3>' +
+        '<i class="pk-titlerule"></i>' +
+        '<span class="pk-foot">' + h(model.footer || 'AI TEAM COMMAND') + '</span>';
+    }
+
+    function coverHtml(s, i) {
+      if (st.cover === 'block') {
+        return '<div class="pk-block-panel"><span class="pk-eyebrow">AI TEAM COMMAND</span>' +
+          '<h2>' + h(s.title) + '</h2><i class="pk-cov-rule"></i></div>' +
+          '<div class="pk-cover-side"><span class="pk-kicker">' + h(model.typeLabel || '경영 브리핑') + '</span>' +
+          '<p class="pk-cov-sub">' + h(s.subtitle || '') + '</p>' + metaHtml() + '</div>' +
+          '<span class="pk-foot">' + h(model.footer || 'AI TEAM COMMAND') + '</span>';
       }
-      var head = '<div class="s-bar"></div><div class="s-head"><span>' + h(s.type === 'summary' ? 'EXECUTIVE SUMMARY · 오늘의 결론' : s.type === 'plan' ? 'ROADMAP · 실행 로드맵' : (s.sec.heading || '')) + '</span><span class="s-foot">AI TEAM COMMAND · 12 AI 에이전트</span></div>';
-      if (s.type === 'summary') {
-        return frame(head + '<h3>' + h(s.title) + '</h3>' +
-          '<p class="s-lead">' + h(C.truncate(s.lead || '', 130)) + '</p>' +
-          '<div class="s-kpis">' + (s.kpis || []).slice(0, 4).map(function (k) { return '<div><span>' + h(k.label) + '</span><b>' + h(k.value) + '</b></div>'; }).join('') + '</div>' +
-          '<div class="s-points">' + (s.points || []).slice(0, 3).map(function (p) { return '<div>· ' + h(C.truncate(p, 60)) + '</div>'; }).join('') + '</div>', i0);
+      if (st.cover === 'paper') {
+        return '<span class="pk-eyebrow center">AI TEAM COMMAND</span>' +
+          '<h2 class="center">' + h(s.title) + '</h2><i class="pk-cov-rule center"></i>' +
+          '<p class="pk-cov-sub center">' + h(s.subtitle || '') + '</p>' + metaHtml('line') +
+          '<span class="pk-foot">' + h(model.footer || 'AI TEAM COMMAND') + '</span>';
       }
-      if (s.type === 'plan') {
-        return frame(head + '<h3>실행 과제 ' + s.actions.length + '개 — 담당·기한</h3>' +
-          '<div class="s-rows">' + s.actions.slice(0, 6).map(function (a, j) { return '<div><b>' + (j + 1) + '. ' + h(C.truncate(a.task, 52)) + '</b><span>' + h(a.owner) + ' · ' + h(a.due) + '</span></div>'; }).join('') + '</div>', i0);
-      }
-      var sec = s.sec;
-      return frame(head + '<h3>' + h(C.truncate(sec.takeaway || sec.heading || '', 52)) + '</h3>' +
-        (sec.table
-          ? '<div class="s-table"><table><thead><tr>' + sec.table.cols.map(function (c) { return '<th>' + h(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-            sec.table.rows.slice(0, 6).map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + h(C.truncate(c, 40)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>'
-          : '<div class="s-rows">' + (sec.bullets || []).slice(0, 4).map(function (b) { return '<div><b>' + h(C.truncate(b, 70)) + '</b></div>'; }).join('') + '</div>'), i0);
-    }).join('') + '</div>';
+      return (st.cover === 'ink' ? '<i class="pk-spine"></i><i class="pk-spine2"></i>' : '') +
+        '<span class="pk-eyebrow">AI TEAM COMMAND · ' + h(model.typeLabel || '경영 브리핑') + '</span>' +
+        '<h2>' + h(s.title) + '</h2><i class="pk-cov-rule"></i>' +
+        '<p class="pk-cov-sub">' + h(s.subtitle || '') + '</p>' + metaHtml() +
+        '<span class="pk-foot">' + h(model.footer || 'AI TEAM COMMAND') + '</span>';
+    }
+
+    function kpisHtml(kpis) {
+      return '<div class="pk-kpis">' + (kpis || []).slice(0, 4).map(function (k) {
+        return '<div class="pk-kpi"><span>' + h(k.label) + '</span><b>' + h(k.value) + '</b><em>' + h(k.note || '') + '</em></div>';
+      }).join('') + '</div>';
+    }
+
+    function tableHtml(table) {
+      var weights = table.weights && table.weights.length === table.cols.length ? table.weights : null;
+      var sum = weights ? weights.reduce(function (a, b) { return a + b; }, 0) : 1;
+      var cols = weights ? '<colgroup>' + weights.map(function (w) {
+        return '<col style="width:' + (w / sum * 100).toFixed(2) + '%">';
+      }).join('') + '</colgroup>' : '';
+      return '<div class="pk-table"><table>' + cols + '<thead><tr>' + table.cols.map(function (c) { return '<th>' + h(c) + '</th>'; }).join('') +
+        '</tr></thead><tbody>' + table.rows.slice(0, 7).map(function (r) {
+          return '<tr>' + r.map(function (c) { return '<td>' + h(C.truncate(c, 44)) + '</td>'; }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+
+    return '<div class="ppt-note"><b>' + h(pack.name) + '</b> 디자인으로 미리보기 중입니다. 내려받으면 같은 바탕·강조색·글꼴·표 스타일이 16:9 네이티브 .pptx(텍스트·표 그대로 편집)로 들어갑니다.</div>' +
+      '<div class="ppt-grid ' + scope + '" style="' + PK.cssVars(pack) + '">' +
+      slides.map(function (s, i) {
+        if (s.type === 'cover') return frame(coverHtml(s, i), i, 'pk-cover');
+        if (s.type === 'closing') {
+          return frame((st.cover === 'block'
+            ? '<div class="pk-block-panel"><span class="pk-eyebrow">NEXT STEP</span></div><div class="pk-cover-side"><span class="pk-kicker">NEXT STEP</span><h2 class="pk-mid">점검은 끝났습니다. 결정만 남았습니다.</h2><p class="pk-cov-sub">고른 안은 담당과 기한이 붙어 실행되고, 문서와 메일로 남습니다.</p></div>'
+            : (st.cover === 'ink' ? '<i class="pk-spine"></i><i class="pk-spine2"></i>' : '') + '<span class="pk-eyebrow">NEXT STEP</span><h2 class="pk-mid">점검은 끝났습니다. 결정만 남았습니다.</h2><i class="pk-cov-rule"></i><p class="pk-cov-sub">고른 안은 담당과 기한이 붙어 실행되고, 문서와 메일로 남습니다.</p>'), i, 'pk-cover pk-closing');
+        }
+        if (s.type === 'summary') {
+          return frame(headHtml('EXECUTIVE SUMMARY · 오늘의 결론', s.title, i) +
+            '<div class="pk-content"><p class="pk-lead">' + h(C.truncate(s.lead || '', 130)) + '</p>' + kpisHtml(s.kpis) +
+            '<div class="pk-points">' + (s.points || []).slice(0, 3).map(function (p) {
+              return '<div><i></i><span>' + h(C.truncate(p, 62)) + '</span></div>';
+            }).join('') + '</div></div>', i);
+        }
+        if (s.type === 'ab') {
+          var pr = s.proposal;
+          return frame(headHtml('DECISION · 해결안 A/B', C.truncate(pr.title || '', 46), i) +
+            '<div class="pk-content">' +
+            '<p class="pk-lead">' + h(C.truncate(pr.problem || '', 120)) + '</p>' +
+            '<div class="pk-ab">' + (pr.options || []).slice(0, 2).map(function (o) {
+              var rec = pr.recommend === o.id;
+              var impact = o.impact && o.impact.amount ? ATC.agents.short(o.impact.amount) : (o.impact ? o.impact.label : '—');
+              return '<div class="pk-ab-card' + (rec ? ' rec' : '') + '">' +
+                '<div class="pk-ab-head"><b>' + h(o.id) + '안</b><span>' + h(o.name) + '</span>' + (rec ? '<i>추천</i>' : '') + '</div>' +
+                '<p>' + h(C.truncate(o.summary || '', 96)) + '</p>' +
+                '<em>기대 효과</em><b class="pk-ab-impact">' + h(impact) + '</b>' +
+                '<span class="pk-ab-meta">투입 ' + h(o.effort || '—') + ' · ' + h(o.when || '') + '</span>' +
+                '</div>';
+            }).join('') + '</div></div>', i);
+        }
+        if (s.type === 'plan') {
+          return frame(headHtml('ROADMAP · 실행 로드맵', '실행 과제 ' + s.actions.length + '개 — 담당·기한', i) +
+            '<div class="pk-content"><div class="pk-rows">' + s.actions.slice(0, 6).map(function (a, j) {
+              return '<div><b>' + (j + 1) + '</b><span class="pk-row-task">' + h(C.truncate(a.task, 60)) + '</span><span class="pk-row-owner">' + h(a.owner) + '</span><span class="pk-row-due">' + h(a.due) + '</span></div>';
+            }).join('') + '</div></div>', i);
+        }
+        var sec = s.sec;
+        return frame(headHtml('DATA · ' + (sec.heading || ''), C.truncate(sec.takeaway || sec.heading || '', 52), i) +
+          '<div class="pk-content">' +
+          (sec.lead ? '<p class="pk-lead">' + h(C.truncate(sec.lead, 120)) + '</p>' : '') +
+          (sec.table ? tableHtml(sec.table)
+            : '<div class="pk-bullets">' + (sec.bullets || []).slice(0, 4).map(function (b, j) {
+              return '<div><i>' + (j + 1) + '</i><span>' + h(C.truncate(b, 80)) + '</span></div>';
+            }).join('') + '</div>') +
+          '</div>', i);
+      }).join('') + '</div>';
   }
 
   function xlsxPreview(sheets) {
@@ -1172,6 +1353,21 @@
     'approve': function (el) { approve(el.getAttribute('data-p'), el.getAttribute('data-o')); },
     'download': function (el) { download(el.getAttribute('data-v')); },
     'doc-tab': function (el) { state.docTab = el.getAttribute('data-v'); render(); },
+    'design-toggle': function () { state.pkPanel = !state.pkPanel; state.view = 'docs'; state.docTab = 'pptx'; render(); },
+    'design-group': function (el) { state.pkGroup = el.getAttribute('data-v'); state.pkPanel = true; render(); },
+    'design-reset': function () { state.pptDesign = PK.defaultId(); save(); render(); toast('추천 디자인으로 되돌렸어요.', 'ok'); },
+    'design-pick': function (el) {
+      var id = el.getAttribute('data-v');
+      var pack = PK.get(id);
+      if (!pack) return;
+      state.pptDesign = id;
+      save();
+      render();
+      log('file', 'PPT 디자인 선택: ' + pack.name);
+      toast('「' + pack.name + '」 디자인으로 바꿨어요. 미리보기와 내려받기 파일에 바로 적용됩니다.', 'ok');
+      var anchor = document.querySelector('.pk-picker');
+      if (anchor && anchor.scrollIntoView) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
     'sheet-tab': function (el) {
       document.querySelectorAll('.sheet-tab').forEach(function (b) { b.classList.toggle('active', b === el); });
       document.querySelectorAll('.sheet').forEach(function (s) { s.classList.toggle('active', s.getAttribute('data-sheet') === el.getAttribute('data-v')); });
@@ -1281,6 +1477,14 @@
 
   document.addEventListener('input', function (ev) {
     var el = ev.target;
+    if (el.id === 'pkSearch') {
+      state.pkQuery = el.value;
+      var grid = document.getElementById('pkGrid');
+      var count = document.getElementById('pkCount');
+      if (grid) grid.innerHTML = pkGridHtml();
+      if (count) count.textContent = PK.filtered({ q: state.pkQuery, group: state.pkGroup }).length + '개';
+      return;
+    }
     if (el.hasAttribute && el.hasAttribute('data-edit')) {
       state.docEdits[el.getAttribute('data-edit')] = el.textContent;
     }
