@@ -314,14 +314,13 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
       var mSpan = null;
       var m0 = a0.match(/^(\d{4})[-./](\d{1,2})$/), m1 = a1.match(/^(\d{4})[-./](\d{1,2})$/);
       if (m0 && m1 && m0[1] === m1[1]) {
-        mSpan = m0[2] + '~' + m1[2] + '월';
-        span = mSpan;
+        mSpan = m0[1] + '년 ' + m0[2] + '~' + m1[2] + '월';
       }
       out.push({
         label: '기간',
-        value: C.truncate(span, 14),
+        value: mSpan ? (dateCol.dates.length + '개월') : C.truncate(span, 12),
         unit: '',
-        note: dateCol.name + ' ' + dateCol.dates.length + '가지' + (mSpan ? ' · ' + m0[1] + '년' : '')
+        note: mSpan || (dateCol.name + ' ' + dateCol.dates.length + '가지')
       });
     } else if (measures.length > 2) {
       out.push({ label: measures[2].name, value: C.fmtCompact(measures[2].sum), unit: '', note: '최소 ' + C.fmtCompact(measures[2].min) });
