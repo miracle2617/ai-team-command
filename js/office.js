@@ -1248,7 +1248,7 @@
     var statRows = main.columns.map(function (c) {
       return [c.name, TYPE_LABEL[c.type] || c.type, C.fmtNum(c.count), C.fmtNum(c.missing), C.fmtNum(c.distinct),
         c.type === 'number' ? Math.round(c.sum * 100) / 100 : '', c.type === 'number' ? Math.round((c.avg || 0) * 100) / 100 : '',
-        c.type === 'number' ? c.min : '', c.type === 'number' ? c.max : '', c.top ? c.top.value : ''];
+        c.type === 'number' ? c.min : '', c.type === 'number' ? c.max : '', (c.type === 'text' && c.top) ? c.top.value : ''];
     });
     var sheetStats = {
       name: '열별 통계',

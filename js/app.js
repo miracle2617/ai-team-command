@@ -316,7 +316,7 @@
           '<td class="num">' + C.fmtNum(c.count) + '</td><td class="num">' + C.fmtNum(c.missing) + '</td><td class="num">' + C.fmtNum(c.distinct) + '</td>' +
           '<td class="num">' + (c.type === 'number' ? h(fmtScore(c.sum)) : '—') + '</td>' +
           '<td class="num">' + (c.type === 'number' ? h(fmtScore(c.avg)) : '—') + '</td>' +
-          '<td>' + h(c.top ? c.top.value + (c.top.count ? ' (' + c.top.count + ')' : '') : '—') + '</td></tr>';
+          '<td>' + h(c.type === 'text' && c.top ? c.top.value + (c.top.count ? ' (' + c.top.count + ')' : '') : '—') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
       '<p class="note">표 미리보기: ' + h(main.headers.slice(0, 8).join(' · ')) + (main.headers.length > 8 ? ' …' : '') + '</p></div>' +
       otherSheetsHtml() +
