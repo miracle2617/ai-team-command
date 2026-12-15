@@ -103,6 +103,11 @@
     return '<span class="' + m[1] + '">' + m[0] + '</span>';
   }
 
+  function moneyText(v) {
+    if (v === null || v === undefined) return '—';
+    return Math.abs(v) >= 1000000 ? A.short(v) : A.money(v);
+  }
+
   function pctText(v, d) {
     return (v === null || v === undefined || isNaN(v)) ? '—' : (v * 100).toFixed(d === undefined ? 1 : d) + '%';
   }
@@ -476,7 +481,7 @@
       '<div class="evidence">' + g.evidence.map(function (e) {
         return '<div class="ev"><span>' + h(e.text) + '</span>' + (e.calc ? '<code>' + h(e.calc) + '</code>' : '') + '</div>';
       }).join('') + '</div>' +
-      (g.money ? '<div class="money"><div><span>' + h(g.money.label) + '</span><b>' + A.money(g.money.amount) + '</b></div>' +
+      (g.money ? '<div class="money"><div><span>' + h(g.money.label) + '</span><b>' + moneyText(g.money.amount) + '</b></div>' +
         '<p>계산: ' + h(g.money.calc) + (g.money.basis ? ' · 근거: ' + h(g.money.basis) : '') + ' <span class="tag">' + (g.money.kind === 'measured' ? '실측' : '추정') + '</span></p></div>' : '') +
       '<div class="gap-actions"><button class="btn primary small" data-act="goto-decision" data-v="' + g.id + '">이 차이의 A/B 안 보기 →</button></div>' +
       '</article>';
@@ -502,7 +507,7 @@
     return '<article class="card decision ' + (p.status === 'approved' ? 'approved' : '') + '" id="dec-' + p.id + '">' +
       '<div class="dec-head"><div><span class="dec-num">' + p.id + '</span><h2>' + h(p.title) + '</h2></div>' + status + '</div>' +
       '<p class="dec-problem">' + h(p.problem) + '</p>' +
-      (p.loss ? '<div class="dec-loss"><span>예상 손실</span><b>' + A.money(p.loss.amount) + '</b><em>' + h(p.loss.calc) + '</em></div>' : '') +
+      (p.loss ? '<div class="dec-loss"><span>예상 손실</span><b>' + moneyText(p.loss.amount) + '</b><em>' + h(p.loss.calc) + '</em></div>' : '') +
       '<div class="options">' + p.options.map(function (o) {
         var chosen = p.selected === o.id;
         var rec = p.recommend === o.id;
