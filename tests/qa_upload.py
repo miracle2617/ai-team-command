@@ -250,6 +250,42 @@ def main():
         if not mixed['docx'].get('images'):
             problems.append('표+사진 docx 에 사진 없음')
 
+        # 예외 파일: 빈 파일 · 확장자만 바꾼 사진 · 구형 .xls · 대용량
+        def reset_view():
+            pg.evaluate('() => { ATC_APP.state.tables=[];ATC_APP.state.docs=[];ATC_APP.state.images=[];ATC_APP.state.metrics=null;ATC_APP.state.generic=null;ATC_APP.state.doc=null;ATC_APP.state.view="home";ATC_APP.render(); }')
+
+        reset_view()
+        pg.set_input_files('#fileInput', os.path.join(FIX, '빈파일.csv'))
+        pg.wait_for_timeout(1200)
+        empty_modal = pg.evaluate('() => { const m=document.querySelector("#modalRoot"); return m ? m.innerText : "" }')
+        if '읽지 못했' not in empty_modal and '비어' not in empty_modal:
+            problems.append('빈 파일 안내가 없음')
+        pg.click('[data-act="modal-close"]')
+        pg.wait_for_timeout(200)
+
+        reset_view()
+        pg.set_input_files('#fileInput', os.path.join(FIX, '사진_확장자바꿈.csv'))
+        pg.wait_for_timeout(1600)
+        if pg.evaluate('() => (ATC_APP.state.images||[]).length') != 1:
+            problems.append('확장자를 바꾼 사진을 사진으로 인식하지 못함')
+
+        reset_view()
+        pg.set_input_files('#fileInput', os.path.join(FIX, '구형.xls'))
+        pg.wait_for_timeout(1200)
+        xls_modal = pg.evaluate('() => { const m=document.querySelector("#modalRoot"); return m ? m.innerText : "" }')
+        if '.xlsx' not in xls_modal:
+            problems.append('구형 .xls 안내가 없음')
+        pg.click('[data-act="modal-close"]')
+        pg.wait_for_timeout(200)
+
+        reset_view()
+        pg.set_input_files('#fileInput', os.path.join(FIX, '대용량_3000행.csv'))
+        pg.wait_for_timeout(3000)
+        big = pg.evaluate('() => ({mode: ATC_APP.state.analysisMode, rows: ATC_APP.state.generic ? ATC_APP.state.generic.rows : 0, groups: ATC_APP.state.generic && ATC_APP.state.generic.group ? ATC_APP.state.generic.group.rows.length : 0})')
+        print('big csv', big)
+        if big['rows'] != 3000 or big['groups'] != 40:
+            problems.append('대용량 CSV 집계 오류 %s' % big)
+
         b.close()
 
     print('\n=== 결과 ===')

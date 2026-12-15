@@ -746,7 +746,7 @@
     var out = [];
     var first = d.sections[0];
     out.push({
-      id: 'P1', dept: 'doc', owner: '담당', ownerName: profile.opsLead || '담당자',
+      id: 'P1', dept: 'doc', owner: '담당', ownerName: '담당자',
       title: '이 문서를 보고서로 다시 만들까요?',
       problem: '표가 없는 글 문서입니다. 원문을 그대로 쓰는 대신 ' + (d.sections.length || 1) + '개 소제목으로 나눠 보고서 형식으로 정리할 수 있습니다.',
       loss: null,
@@ -757,8 +757,8 @@
           impact: { amount: null, label: 'Word·PPT 초안', calc: '문단 ' + d.paragraphs.length + '개' },
           effort: '담당 1명 · 30분', when: 'D+1 (' + due(1) + ')', risk: '원문의 뉘앙스가 줄어들 수 있습니다.',
           steps: [
-            { title: '핵심 문장·소제목 확인', owner: profile.opsLead || '담당자', dueDays: 1, priority: '보통' },
-            { title: 'Word 보고서로 다듬기', owner: profile.opsLead || '담당자', dueDays: 2, priority: '보통' }
+            { title: '핵심 문장·소제목 확인', owner: '담당자', dueDays: 1, priority: '보통' },
+            { title: 'Word 보고서로 다듬기', owner: '담당자', dueDays: 2, priority: '보통' }
           ]
         },
         {
@@ -766,7 +766,7 @@
           summary: '원문을 그대로 두고, 메일 본문에 3줄 요약만 붙여 공유합니다.',
           impact: { amount: null, label: '메일 초안', calc: '요약 3줄' },
           effort: '담당 1명 · 10분', when: 'D+1 (' + due(1) + ')', risk: '받는 사람이 원문을 끝까지 읽지 않을 수 있습니다.',
-          steps: [{ title: '3줄 요약 확인 후 메일 발송', owner: profile.opsLead || '담당자', dueDays: 1, priority: '보통' }]
+          steps: [{ title: '3줄 요약 확인 후 메일 발송', owner: '담당자', dueDays: 1, priority: '보통' }]
         }
       ],
       recommend: 'A',

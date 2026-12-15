@@ -67,6 +67,16 @@
     return bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07);
   }
 
+  function isImageBytes(bytes) {
+    if (!bytes || bytes.length < 8) return false;
+    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true;   /* PNG */
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;                        /* JPEG */
+    if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return true;                        /* GIF */
+    if (bytes[0] === 0x42 && bytes[1] === 0x4d) return true;                                             /* BMP */
+    if (bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return true; /* WEBP */
+    return false;
+  }
+
   function looksBinary(bytes) {
     var n = Math.min(bytes.length, 2048);
     var nul = 0;
@@ -243,6 +253,7 @@
     readDocx: readDocx,
     textDoc: textDoc,
     isZip: isZip,
+    isImageBytes: isImageBytes,
     looksBinary: looksBinary,
     toBytes: toBytes
   };

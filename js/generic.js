@@ -527,7 +527,7 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
       if (ins.kind === 'concentration') {
         var topName = ins.compare ? ins.compare.b.label.replace('1위 ', '') : '';
         out.push({
-          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: profile.opsLead || '담당자',
+          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: '담당자',
           title: '「' + topName + '」 비중 ' + C.fmtPct((ins.compare ? ins.compare.b.value / (ins.compare.a.value || 1) : 0), 1) + ', 이대로 갈까요?',
           problem: ins.detail,
           loss: null,
@@ -538,8 +538,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: '상위 ' + dimName + ' 확인', calc: dimName + ' ' + (a.group ? a.group.rows.length : 0) + '곳 중 1위' },
               effort: '담당 1명 · 반나절', when: 'D+2 (' + due(2) + ')', risk: '1위만 보면 나머지의 문제를 놓칠 수 있습니다.',
               steps: [
-                { title: '「' + topName + '」 ' + mName + ' 내역 원본 대조', owner: profile.opsLead || '담당자', dueDays: 1, priority: '높음' },
-                { title: '상위 3개 ' + dimName + ' 비교표 작성', owner: profile.opsLead || '담당자', dueDays: 2, priority: '보통' }
+                { title: '「' + topName + '」 ' + mName + ' 내역 원본 대조', owner: '담당자', dueDays: 1, priority: '높음' },
+                { title: '상위 3개 ' + dimName + ' 비교표 작성', owner: '담당자', dueDays: 2, priority: '보통' }
               ]
             },
             {
@@ -548,8 +548,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: '편차 자동 표시', calc: dimName + ' ' + (a.group ? a.group.rows.length : 0) + '곳' },
               effort: '담당 1명 · 3일', when: 'D+5 (' + due(5) + ')', risk: '규칙을 정하기 전까지는 수작업입니다.',
               steps: [
-                { title: dimName + '별 ' + mName + ' 편차 기준(평균 ±20%) 정하기', owner: profile.opsLead || '담당자', dueDays: 3, priority: '보통' },
-                { title: '주간 편차 표를 엑셀 대시보드로 고정', owner: profile.opsLead || '담당자', dueDays: 5, priority: '보통' }
+                { title: dimName + '별 ' + mName + ' 편차 기준(평균 ±20%) 정하기', owner: '담당자', dueDays: 3, priority: '보통' },
+                { title: '주간 편차 표를 엑셀 대시보드로 고정', owner: '담당자', dueDays: 5, priority: '보통' }
               ]
             }
           ],
@@ -563,7 +563,7 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
       if (ins.kind === 'outlier') {
         var col = ins.rows && ins.rows[0] ? ins.rows[0].col : null;
         out.push({
-          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: profile.opsLead || '담당자',
+          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: '담당자',
           title: '이상치 ' + (ins.rows ? ins.rows.reduce(function (x, r) { return x + r.list.length; }, 0) : 0) + '건, 확인할까요?',
           problem: ins.detail + ' 「' + (col ? col.name : mName) + '」 기준입니다.',
           loss: null,
@@ -574,8 +574,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: '이상치 확인', calc: (ins.rows ? ins.rows.reduce(function (x, r) { return x + r.list.length; }, 0) : 0) + '건' },
               effort: '담당 1명 · 2시간', when: 'D+1 (' + due(1) + ')', risk: '건수가 많으면 시간이 걸립니다.',
               steps: [
-                { title: '「' + (col ? col.name : mName) + '」 이상치 목록 뽑아 원본 대조', owner: profile.opsLead || '담당자', dueDays: 1, priority: '높음' },
-                { title: '확인 결과를 비고 열에 기록', owner: profile.opsLead || '담당자', dueDays: 2, priority: '보통' }
+                { title: '「' + (col ? col.name : mName) + '」 이상치 목록 뽑아 원본 대조', owner: '담당자', dueDays: 1, priority: '높음' },
+                { title: '확인 결과를 비고 열에 기록', owner: '담당자', dueDays: 2, priority: '보통' }
               ]
             },
             {
@@ -584,8 +584,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: '재발 방지', calc: '입력 규칙' },
               effort: '담당 1명 · 1일', when: 'D+4 (' + due(4) + ')', risk: '이번 이상치는 그대로 남습니다.',
               steps: [
-                { title: '「' + (col ? col.name : mName) + '」 허용 범위 결정', owner: profile.opsLead || '담당자', dueDays: 3, priority: '보통' },
-                { title: '조건부 서식·데이터 유효성 설정', owner: profile.opsLead || '담당자', dueDays: 4, priority: '보통' }
+                { title: '「' + (col ? col.name : mName) + '」 허용 범위 결정', owner: '담당자', dueDays: 3, priority: '보통' },
+                { title: '조건부 서식·데이터 유효성 설정', owner: '담당자', dueDays: 4, priority: '보통' }
               ]
             }
           ],
@@ -597,7 +597,7 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
       if (ins.kind === 'missing') {
         var missingCols = a.main.columns.filter(function (c) { return c.missing > 0; }).slice(0, 3);
         out.push({
-          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: profile.opsLead || '담당자',
+          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: '담당자',
           title: '빈 칸 ' + C.fmtNum(missingCols.reduce(function (x, c) { return x + c.missing; }, 0)) + '개, 채울까요?',
           problem: ins.detail + ' 빈 칸이 있는 열: ' + missingCols.map(function (c) { return '「' + c.name + '」'; }).join(' · '),
           loss: null,
@@ -608,8 +608,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: '빈 칸 정리', calc: missingCols.map(function (c) { return c.name + ' ' + c.missing; }).join(' · ') },
               effort: '담당자별 확인 · 1~2일', when: 'D+2 (' + due(2) + ')', risk: '담당자가 모르는 값이면 끝까지 비어 있을 수 있습니다.',
               steps: [
-                { title: '빈 칸 목록을 담당자별로 나누기', owner: profile.opsLead || '담당자', dueDays: 1, priority: '높음' },
-                { title: '회신 받아 원본에 채우기', owner: profile.opsLead || '담당자', dueDays: 2, priority: '보통' }
+                { title: '빈 칸 목록을 담당자별로 나누기', owner: '담당자', dueDays: 1, priority: '높음' },
+                { title: '회신 받아 원본에 채우기', owner: '담당자', dueDays: 2, priority: '보통' }
               ]
             },
             {
@@ -618,8 +618,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: '재발 방지', calc: '필수 항목 ' + missingCols.length + '개' },
               effort: '담당 1명 · 3일', when: 'D+5 (' + due(5) + ')', risk: '이번 데이터의 빈 칸은 그대로 남습니다.',
               steps: [
-                { title: '필수 항목 정하기', owner: profile.opsLead || '담당자', dueDays: 3, priority: '보통' },
-                { title: '입력 양식 배포 및 공지', owner: profile.opsLead || '담당자', dueDays: 5, priority: '보통' }
+                { title: '필수 항목 정하기', owner: '담당자', dueDays: 3, priority: '보통' },
+                { title: '입력 양식 배포 및 공지', owner: '담당자', dueDays: 5, priority: '보통' }
               ]
             }
           ],
@@ -631,7 +631,7 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
       if (ins.kind === 'trend') {
         var down = a.trend && a.trend.delta < 0;
         out.push({
-          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: profile.opsLead || '담당자',
+          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: '담당자',
           title: '최근 ' + mName + ' ' + (down ? '하락' : '상승') + ' ' + Math.abs((a.trend ? a.trend.delta : 0) * 100).toFixed(1) + '%, 원인 볼까요?',
           problem: ins.detail,
           loss: null,
@@ -642,8 +642,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: '변동 원인 확인', calc: (a.dateCol ? a.dateCol.name : '') + ' 기준' },
               effort: '담당 1명 · 2시간', when: 'D+1 (' + due(1) + ')', risk: '단순 변동이면 원인을 찾지 못할 수 있습니다.',
               steps: [
-                { title: dimName + '별 최근 ' + mName + ' 비교표 만들기', owner: profile.opsLead || '담당자', dueDays: 1, priority: '높음' },
-                { title: '변동이 큰 ' + dimName + ' 3곳 사유 확인', owner: profile.opsLead || '담당자', dueDays: 2, priority: '보통' }
+                { title: dimName + '별 최근 ' + mName + ' 비교표 만들기', owner: '담당자', dueDays: 1, priority: '높음' },
+                { title: '변동이 큰 ' + dimName + ' 3곳 사유 확인', owner: '담당자', dueDays: 2, priority: '보통' }
               ]
             },
             {
@@ -652,8 +652,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: '자동 비교', calc: '기준 ±20%' },
               effort: '담당 1명 · 1일', when: 'D+4 (' + due(4) + ')', risk: '이번 변동은 직접 보지 않으면 지나갑니다.',
               steps: [
-                { title: '월별 파일 이름 규칙 정하기', owner: profile.opsLead || '담당자', dueDays: 3, priority: '보통' },
-                { title: '변동 기준(±20%) 정해 화면에 고정', owner: profile.opsLead || '담당자', dueDays: 4, priority: '보통' }
+                { title: '월별 파일 이름 규칙 정하기', owner: '담당자', dueDays: 3, priority: '보통' },
+                { title: '변동 기준(±20%) 정해 화면에 고정', owner: '담당자', dueDays: 4, priority: '보통' }
               ]
             }
           ],
@@ -665,7 +665,7 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
       if (ins.kind === 'negative' || ins.kind === 'duplicate') {
         var neg = ins.kind === 'negative';
         out.push({
-          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: profile.opsLead || '담당자',
+          id: 'P' + (out.length + 1), insightId: ins.id, dept: 'general', owner: '담당', ownerName: '담당자',
           title: (neg ? '음수 값' : '중복 행') + ' 확인, 오늘 처리할까요?',
           problem: ins.detail,
           loss: null,
@@ -677,8 +677,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: neg ? '사유 기록' : '중복 제거', calc: (neg ? ins.title : ins.title) },
               effort: '담당 1명 · 1시간', when: 'D+1 (' + due(1) + ')', risk: '실제로 두 번 발생한 건이면 지우면 안 됩니다.',
               steps: [
-                { title: neg ? '음수 값 원본 확인 및 사유 기록' : '중복 행 원본 확인', owner: profile.opsLead || '담당자', dueDays: 1, priority: '높음' },
-                { title: '확인 후 원본 표 정리', owner: profile.opsLead || '담당자', dueDays: 2, priority: '보통' }
+                { title: neg ? '음수 값 원본 확인 및 사유 기록' : '중복 행 원본 확인', owner: '담당자', dueDays: 1, priority: '높음' },
+                { title: '확인 후 원본 표 정리', owner: '담당자', dueDays: 2, priority: '보통' }
               ]
             },
             {
@@ -688,8 +688,8 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
               impact: { amount: null, label: '재발 방지', calc: '입력 규칙' },
               effort: '담당 1명 · 3일', when: 'D+5 (' + due(5) + ')', risk: '표 구조를 바꾸면 기존 수식도 손봐야 합니다.',
               steps: [
-                { title: '열 구조 변경안 정리', owner: profile.opsLead || '담당자', dueDays: 3, priority: '보통' },
-                { title: '양식 수정 후 팀 공지', owner: profile.opsLead || '담당자', dueDays: 5, priority: '보통' }
+                { title: '열 구조 변경안 정리', owner: '담당자', dueDays: 3, priority: '보통' },
+                { title: '양식 수정 후 팀 공지', owner: '담당자', dueDays: 5, priority: '보통' }
               ]
             }
           ],
@@ -702,7 +702,7 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
     if (!out.length && a.measures.length) {
       var top = a.group && a.group.rows.length ? a.group.rows[0] : null;
       out.push({
-        id: 'P1', insightId: 'summary', dept: 'general', owner: '담당', ownerName: profile.opsLead || '담당자',
+        id: 'P1', insightId: 'summary', dept: 'general', owner: '담당', ownerName: '담당자',
         title: '「' + mName + '」 ' + C.fmtCompact(m0.sum) + ' 기준으로 다음 할 일을 정할까요?',
         problem: '표에서 큰 문제는 보이지 않았습니다. 대신 ' + (top ? '「' + top.name + '」이 가장 크고, ' : '') + '합계·평균은 위와 같습니다.',
         loss: null,
@@ -712,14 +712,14 @@ var ID_HINT = /(^|\s)(no|id|번호|순번|코드|학번|사번|전화|연락처|
             summary: '위 수치를 그대로 회의 자료로 써서, ' + dimName + '별로 다음 주 목표를 정합니다.',
             impact: { amount: null, label: '목표 설정', calc: dimName + '별' },
             effort: '담당 1명 · 1시간', when: 'D+3 (' + due(3) + ')', risk: '목표 근거가 약하면 다음 주에 흐지부지됩니다.',
-            steps: [{ title: dimName + '별 목표 초안 작성', owner: profile.opsLead || '담당자', dueDays: 2, priority: '보통' }]
+            steps: [{ title: dimName + '별 목표 초안 작성', owner: '담당자', dueDays: 2, priority: '보통' }]
           },
           {
             id: 'B', name: '다음 달 데이터와 비교',
             summary: '같은 양식으로 다음 달 데이터를 올려 자동 비교표를 만듭니다.',
             impact: { amount: null, label: '비교 기준', calc: '월 1회' },
             effort: '담당 1명 · 30분', when: 'D+7 (' + due(7) + ')', risk: '이번 달은 기록만 남습니다.',
-            steps: [{ title: '다음 달 파일 양식 고정', owner: profile.opsLead || '담당자', dueDays: 5, priority: '낮음' }]
+            steps: [{ title: '다음 달 파일 양식 고정', owner: '담당자', dueDays: 5, priority: '낮음' }]
           }
         ],
         recommend: 'A',

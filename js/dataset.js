@@ -340,7 +340,13 @@
           var buf2 = await f.arrayBuffer();
           var bytes2 = new Uint8Array(buf2);
           /* 확장자가 틀려도 실제 내용으로 판별한다 */
-          if (ATC.fileRead.isZip(bytes2)) {
+          /* 확장자를 바꿔 올린 사진도 사진으로 읽는다 (PNG·JPG·GIF 서명) */
+          if (ATC.image && ATC.fileRead.isImageBytes && ATC.fileRead.isImageBytes(bytes2)) {
+            var img2 = await ATC.image.fromBlob(new Blob([bytes2]), name.replace(/\.[^.]+$/, '') + '.jpg');
+            result.images.push(img2);
+            info.kind = 'image';
+            info.note = img2.width + '×' + img2.height + ' 사진';
+          } else if (ATC.fileRead.isZip(bytes2)) {
             var zfiles = await ATC.xlsxRead.unzip(bytes2);
             if (ATC.xlsxRead.fileOf(zfiles, 'xl/workbook.xml')) {
               var sheets2 = await ATC.xlsxRead.readXlsx(bytes2);

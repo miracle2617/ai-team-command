@@ -258,10 +258,39 @@ def photos():
     return png, jpg
 
 
+def edge_cases():
+    made = []
+    empty = os.path.join(OUT, '빈파일.csv')
+    open(empty, 'w').close()
+    made.append(empty)
+
+    # 확장자만 CSV 로 바꾼 사진 (내용으로 판별하는지)
+    from PIL import Image
+    fake = os.path.join(OUT, '사진_확장자바꿈.csv')
+    Image.new('RGB', (640, 480), '#778899').save(fake, format='JPEG')
+    made.append(fake)
+
+    # 구형 .xls (지원하지 않음 → 안내 메시지)
+    xls = os.path.join(OUT, '구형.xls')
+    with open(xls, 'wb') as f:
+        f.write(b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1' + b'\x00' * 64)
+    made.append(xls)
+
+    # 3000행 CSV (성능·정확도)
+    big = os.path.join(OUT, '대용량_3000행.csv')
+    with open(big, 'w', encoding='utf-8') as f:
+        f.write('지점,매출\n')
+        for i in range(3000):
+            f.write('지점%d,%d\n' % (i % 40, 1000 + i * 7))
+    made.append(big)
+    return made
+
+
 def main():
     ensure()
     made = [dept_utf8(), store_euckr(), grades_xlsx(), prefixed_xlsx(), memo_docx(), memo_txt(), report_md(), data_json()]
     made.extend(photos())
+    made.extend(edge_cases())
     for p in made:
         print(os.path.relpath(p, HERE), os.path.getsize(p), 'bytes')
     print('fixtures:', len(made))
