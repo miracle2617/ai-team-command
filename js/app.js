@@ -567,7 +567,7 @@
       (tab === 'pptx' ? '<button class="btn ghost" data-act="design-toggle">디자인 바꾸기</button>' : '') +
       (state.settings.aiKey ? '<button class="btn ghost" data-act="ai-polish">문장 다듬기 (AI)</button>' : '') +
       (tab === 'mail' ? '<button class="btn ghost" data-act="mail-copy">본문 복사</button><button class="btn ghost" data-act="gmail">Gmail 작성 창</button><button class="btn ghost" data-act="mailto">메일 앱</button><button class="btn ghost" data-act="connector-open" data-v="gmail">연결해서 바로 보내기</button>' : '') +
-      '<span class="muted small">' + (tab === 'docx' ? '제목과 요약은 미리보기에서 직접 고칠 수 있어요' : tab === 'pptx' ? '네이티브 표 · 16:9 · 페이지 번호 포함' : tab === 'xlsx' ? '수식 · 서식 · 자동 필터 · 틀 고정 포함' : '받는 사람은 고급 설정에서 바꿀 수 있어요') + '</span>' +
+      '<span class="muted small">' + (tab === 'docx' ? '제목과 요약은 미리보기에서 직접 고칠 수 있어요' : tab === 'pptx' ? '네이티브 표 · 16:9 · 디자인 ' + ATC.design.current(state).name : tab === 'xlsx' ? '수식 · 서식 · 자동 필터 · 틀 고정 포함' : '받는 사람은 고급 설정에서 바꿀 수 있어요') + '</span>' +
       '</div>' +
       (tab === 'pptx' ? pptPickerHtml() : '') +
       '<div class="doc-preview">' + (tab === 'docx' ? docPreview(models.doc) : tab === 'pptx' ? pptPreview(models.ppt) : tab === 'xlsx' ? xlsxPreview(models.excel) : mailPreview(models.mail)) + '</div>' +
