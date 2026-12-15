@@ -428,6 +428,7 @@
       '<div><dt>시트</dt><dd>' + h(sheets.map(function (s) { return s.name; }).join(' · ')) + '</dd></div>' +
       '</dl>' +
       '<div class="plan-badges"><span class="pill ok">피벗 테이블</span><span class="pill">차트 ' + (plan.charts || []).length + '개</span><span class="pill">수식 ' + (plan.formulas || []).length + '개</span></div>' +
+      (m.fieldNote ? '<p class="side-hint">' + h(m.fieldNote) + '</p>' : '') +
       (m.isExample ? '<p class="side-hint">표시된 숫자는 기능을 보여 드리기 위한 <b>예시 값</b>입니다. [원본 데이터] 시트의 값을 실제 값으로 바꾸면 피벗·차트·KPI 가 함께 바뀝니다.</p>' : '') +
       '<button class="btn ghost block" data-act="prompt-reset">요청 다시 쓰기</button>' +
       '</div></aside>' +

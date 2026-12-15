@@ -52,6 +52,22 @@ def main():
             f.write(base64.b64decode(r['b64']))
         print('live rule export', r['size'])
 
+        # 피벗 · 대시보드 (라이브)
+        pg.evaluate('() => ATC_APP.runPrompt("지점별·월별 피벗 분석 대시보드 만들어줘")')
+        pg.wait_for_timeout(900)
+        pg.screenshot(path=os.path.join(OUT, '57b-live-pivot-1440.png'), full_page=True)
+        print('pivot scroll', pg.evaluate('() => [document.documentElement.scrollWidth, innerWidth]'))
+        print('pivot plan', pg.evaluate('() => { const p = ATC_APP.state.prompt; return p.excelPlan ? [p.excelPlan.sheets.length, p.excelPlan.charts.length] : null; }'))
+        r = pg.evaluate('() => ATC_APP.exportBase64("xlsx")')
+        with open(os.path.join(OUT, 'docs', 'live-pivot.xlsx'), 'wb') as f:
+            f.write(base64.b64decode(r['b64']))
+        print('live pivot export', r['size'])
+        tabs = pg.query_selector_all('.sheet-tab')
+        if len(tabs) > 3:
+            tabs[3].click()
+            pg.wait_for_timeout(300)
+            pg.screenshot(path=os.path.join(OUT, '57c-live-dashboard-1440.png'), full_page=True)
+
         # 모바일
         m = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
         mp = m.new_page()

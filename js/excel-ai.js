@@ -181,6 +181,20 @@
     };
   }
 
+  /* 첨부 표의 열 이름이 요청과 다를 때 쓸 별칭 */
+  var MEASURE_ALIAS = {
+    '매출': ['매출', '매출액', '계약금액', '판매액', '금액', '수익', 'amount', 'sales', 'revenue'],
+    '건수': ['건수', '계약건수', '주문건수', '판매건수', '수량', 'count', 'qty'],
+    '수량': ['수량', '개수', 'qty', 'count'],
+    '비용': ['비용', '지출', '광고비', '원가', 'cost', 'spend'],
+    '이익': ['이익', '영업이익', '순이익', 'profit']
+  };
+
+  function looksLikeDate(v) {
+    if (typeof v !== 'string') return false;
+    return /^\d{4}[-.\/]\d{1,2}[-.\/]\d{1,2}/.test(v) || /^\d{4}[-.\/]\d{1,2}$/.test(v);
+  }
+
   /** 올린 파일(표)을 그대로 피벗 원본으로 쓴다 */
   function tableFromData(tables, dims, values) {
     if (!tables || !tables.length) return null;
@@ -198,11 +212,51 @@
       var nums = best.rows.filter(function (r) { return C.toNumber(r[i]) !== null; }).length;
       return nums >= Math.max(1, Math.floor(best.rows.length * 0.6)) ? 'number' : 'text';
     });
+    var rows = best.rows.slice(0, 2000).map(function (r) { return r.slice(0, headers.length); });
+
+    /* 요청이 '월별'인데 표에 날짜만 있으면 월 열을 만들어 준다 */
+    var dateIdx = -1;
+    headers.forEach(function (h, i) {
+      if (dateIdx >= 0) return;
+      if (types[i] !== 'text') return;
+      var hits = rows.filter(function (r) { return looksLikeDate(r[i]); }).length;
+      if (hits >= Math.max(2, rows.length * 0.6)) dateIdx = i;
+    });
+    var wantMonth = dims.some(function (d) { return d === '월' || d === '분기'; });
+    if (dateIdx >= 0 && wantMonth) {
+      var hasMonth = headers.indexOf('월') >= 0;
+      var hasQuarter = headers.indexOf('분기') >= 0;
+      if (!hasMonth && dims.indexOf('월') >= 0) {
+        headers.push('월');
+        types.push('text');
+        rows = rows.map(function (r) {
+          var m = String(r[dateIdx]).match(/^\d{4}[-.\/](\d{1,2})/);
+          return r.concat([m ? (Number(m[1]) + '월') : '']);
+        });
+      }
+      if (!hasQuarter && dims.indexOf('분기') >= 0) {
+        headers.push('분기');
+        types.push('text');
+        rows = rows.map(function (r) {
+          var m = String(r[dateIdx]).match(/^\d{4}[-.\/](\d{1,2})/);
+          return r.concat([m ? (Math.floor((Number(m[1]) - 1) / 3) + 1) + '분기' : '']);
+        });
+      }
+    }
+
+    /* 날짜 열 말고 묶을 만한 글자 열 (담당·지점 등) */
+    var textField = null;
+    headers.forEach(function (h, i) {
+      if (textField || i === dateIdx || types[i] !== 'text' || h === '월' || h === '분기') return;
+      textField = h;
+    });
     return {
       headers: headers,
-      rows: best.rows.slice(0, 2000).map(function (r) { return r.slice(0, headers.length); }),
+      rows: rows,
       types: types,
-      source: best.name || '첨부 데이터'
+      source: best.name || '첨부 데이터',
+      hasDate: dateIdx >= 0,
+      textField: textField
     };
   }
 
@@ -256,16 +310,31 @@
     var isExample = src.source === '예시';
 
     /* 첨부 데이터의 열 이름이 다르면 그 열을 쓴다 */
-    var rowField = src.headers.indexOf(dims[0]) >= 0 ? dims[0] : src.headers.filter(function (h, i) { return src.types[i] === 'text'; })[0];
+    var rowField = src.headers.indexOf(dims[0]) >= 0 ? dims[0]
+      : (src.textField || src.headers.filter(function (h, i) { return src.types[i] === 'text'; })[0]);
     var colField = dims[1] ? (src.headers.indexOf(dims[1]) >= 0 ? dims[1] : (src.headers.filter(function (h, i) { return src.types[i] === 'text' && h !== rowField; })[0] || null)) : null;
     var valueFields = values.map(function (v) {
-      var h = src.headers.indexOf(v.field) >= 0 ? v.field : src.headers.filter(function (x, i) { return src.types[i] === 'number'; })[v.money ? 0 : 1];
+      var alias = MEASURE_ALIAS[v.field] || [];
+      var byAlias = null;
+      alias.forEach(function (a) {
+        if (byAlias) return;
+        var hit = src.headers.filter(function (x, i) { return src.types[i] === 'number' && String(x).toLowerCase().indexOf(a.toLowerCase()) >= 0; })[0];
+        if (hit) byAlias = hit;
+      });
+      var h = src.headers.indexOf(v.field) >= 0 ? v.field : (byAlias || src.headers.filter(function (x, i) { return src.types[i] === 'number'; })[v.money ? 0 : 1]);
       return { field: h || src.headers[src.headers.length - 1], fn: v.fn, money: v.money, caption: P.fnLabel(v.fn) + ': ' + (h || v.field), numFmtId: v.money ? 164 : 164 };
     }).filter(function (v) { return v.field; });
     if (!valueFields.length) valueFields = [{ field: src.headers[src.headers.length - 1], fn: 'sum', money: true, caption: '합계: ' + src.headers[src.headers.length - 1], numFmtId: 164 }];
     if (!rowField) rowField = src.headers[0];
 
     var nRows = src.rows.length;
+    var fieldNote = '';
+    if (rowField && dims[0] && rowField !== dims[0]) {
+      fieldNote = '요청하신 「' + dims[0] + '」 열이 표에 없어 「' + rowField + '」 로 묶었습니다.';
+    }
+    if (colField && dims[1] && colField !== dims[1]) {
+      fieldNote += (fieldNote ? ' ' : '') + '「' + dims[1] + '」 열이 없어 「' + colField + '」 를 열 기준으로 썼습니다.';
+    }
     var headerRow = 5;
     var firstData = headerRow + 1;
     var lastData = headerRow + nRows;
@@ -291,6 +360,7 @@
       ? '예시 값입니다 · ' + src.headers.join(' / ') + ' · 아래 표의 값을 실제 값으로 바꾸면 피벗·차트·KPI 가 함께 바뀝니다'
       : src.source + ' 에서 읽은 표 · ' + C.fmtNum(nRows) + '행 · 이 표가 피벗과 차트의 원본입니다');
     c1.note('노란 표 범위를 늘리거나 값을 고친 뒤, [피벗 분석] 시트에서 새로 고침(Alt+F5)을 누르면 차트와 KPI 가 다시 계산됩니다.');
+    if (fieldNote) c1.note(fieldNote);
     c1.space(1);
     var tableFirstRow = c1.table({
       t: 'table', header: true, autofilter: false, totals: false,
@@ -753,7 +823,7 @@
       intent: intent,
       meta: {
         rowField: rowField, colField: colField, values: valueFields,
-        source: src.source, isExample: isExample, rows: nRows,
+        source: src.source, isExample: isExample, rows: nRows, fieldNote: fieldNote,
         members: members, groups: calc.groups.map(function (g) { return g.label; }),
         pivotFirst: pivotFirst, srcRef: srcRef, calc: calc,
         sumFirst: sumFirst, sumLast: sumLast, dashFirst: dashFirst
